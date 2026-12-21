@@ -42,6 +42,8 @@ export function ProjectLayout() {
 
   const tabs = [
     { to: '', label: 'Overview', end: true },
+    { to: 'versions', label: 'Versions' },
+    { to: 'compare', label: 'Compare' },
     { to: 'members', label: 'Members' },
     ...(canAct(project.role, 'MAINTAINER') ? [{ to: 'settings', label: 'Settings' }] : []),
   ];

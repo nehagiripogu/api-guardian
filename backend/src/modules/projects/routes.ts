@@ -3,6 +3,8 @@ import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import { requireAuth, requireProjectRole } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
+import { compareRouter } from '../compare/routes';
+import { versionsRouter } from '../versions/routes';
 import { membersRouter } from './members.routes';
 import { deleteProjectSchema, listProjectsQuery, projectInputSchema, projectUpdateSchema } from './schemas';
 import { assertProjectWritable, createProject, getProject, listProjects, toProjectDto } from './service';
@@ -90,3 +92,5 @@ projectsRouter.delete('/:projectId', requireProjectRole('OWNER'), async (req, re
 });
 
 projectsRouter.use('/:projectId/members', membersRouter);
+projectsRouter.use('/:projectId/versions', versionsRouter);
+projectsRouter.use('/:projectId/compare', compareRouter);

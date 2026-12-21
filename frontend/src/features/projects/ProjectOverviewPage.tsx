@@ -1,4 +1,5 @@
 import { GitCompare, Layers, Users, Workflow } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ROLE_HELP } from '@/api/projects';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { formatDateTime } from '@/lib/format';
@@ -62,7 +63,15 @@ export function ProjectOverviewPage() {
               </div>
               <div>
                 <dt className="text-slate-500 dark:text-slate-400">Latest version</dt>
-                <dd className="mt-0.5">{project.latestVersion ? project.latestVersion.label : 'None uploaded yet'}</dd>
+                <dd className="mt-0.5">
+                  {project.latestVersion ? (
+                    <Link to={`versions/${project.latestVersion.id}`} className="font-medium text-brand-700 hover:underline dark:text-brand-300">
+                      {project.latestVersion.label}
+                    </Link>
+                  ) : (
+                    'None uploaded yet'
+                  )}
+                </dd>
               </div>
             </dl>
           </CardBody>

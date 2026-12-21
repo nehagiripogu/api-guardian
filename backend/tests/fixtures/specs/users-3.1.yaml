@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info: { title: Users, version: '2024-01' }
+paths:
+  /users/{userId}:
+    get:
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nickname: { type: [string, 'null'] }
+                  age: { type: integer, exclusiveMinimum: 0 }
+                  avatar: { $ref: 'https://schemas.example.invalid/avatar.json' }
