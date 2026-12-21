@@ -1,11 +1,11 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
-import { diffSpecs, ENGINE_VERSION, type DetectedChange } from '../../engine/diff';
-import { classify, RULES_VERSION, summarizeClassified } from '../../engine/rules';
-import type { NormalizedSpec } from '../../engine/types';
-import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import { requireProjectRole } from '../../middleware/auth';
+import { buildMigrationGuide, guideToMarkdown } from '../../engine/guide';
+import { analyzeImpact } from '../../engine/impact';
+import { compareVersions } from '../comparisons/service';
+import { consumersForImpact } from '../consumers/service';
 
 // Mounted at /api/projects/:projectId/compare (requireAuth already applied by the parent).
 export const compareRouter = Router({ mergeParams: true });
@@ -21,58 +21,50 @@ const query = z
   });
 
 /**
- * Live, classified diff of two versions of this project. Nothing is stored yet: stored comparisons
- * also need the compatibility score (Phase 7).
+ * Classified, scored comparison of two versions. The result is stored the first time a pair is
+ * compared (and reused afterwards); archived projects are read-only, so there it is computed live.
+ * Includes the impact on the project's registered consumers.
  */
-compareRouter.get('/', requireProjectRole('VIEWER'), async (req, res) => {
+async function compare(req: Request) {
   const projectId = req.params.projectId as string;
   const { base, target } = query.parse(req.query);
-
-  const versions = await prisma.apiVersion.findMany({
-    where: { projectId, id: { in: [base, target] } },
-    select: {
-      id: true,
-      label: true,
-      title: true,
-      specVersion: true,
-      createdAt: true,
-      normalized: true,
-    },
+  const project = await prisma.project.findUniqueOrThrow({
+    where: { id: projectId },
+    select: { archivedAt: true },
   });
-  const a = versions.find((v) => v.id === base);
-  const b = versions.find((v) => v.id === target);
-  if (!a || !b) throw AppError.notFound('Version not found');
-
-  const changes = diffSpecs(
-    a.normalized as unknown as NormalizedSpec,
-    b.normalized as unknown as NormalizedSpec,
-  ).map(classify);
-  const strip = ({ normalized: _n, ...meta }: typeof a) => meta;
-  res.json({
-    base: strip(a),
-    target: strip(b),
-    engineVersion: ENGINE_VERSION,
-    rulesVersion: RULES_VERSION,
-    summary: { ...summarize(changes), ...summarizeClassified(changes) },
-    changes,
+  return compareVersions(projectId, base, target, {
+    store: !project.archivedAt,
+    userId: req.user!.id,
   });
+}
+
+compareRouter.get('/', requireProjectRole('VIEWER'), async (req, res) => {
+  const projectId = req.params.projectId as string;
+  const result = await compare(req);
+  // Consumers change independently of versions, so impact is always worked out fresh.
+  const impact = analyzeImpact(result.changes, await consumersForImpact(projectId));
+  res.json({ ...result, impact });
 });
 
-function summarize(changes: DetectedChange[]) {
-  const touched = new Set<string>();
-  let added = 0;
-  let removed = 0;
-  for (const c of changes) {
-    if (!c.operation) continue;
-    if (c.ruleId === 'operation.added') added++;
-    else if (c.ruleId === 'operation.removed') removed++;
-    else touched.add(c.operation.key);
+/**
+ * Migration guide for upgrading clients from base to target: JSON by default, or Markdown with
+ * `?format=markdown` (add `&download=1` to save it as a file).
+ */
+compareRouter.get('/guide', requireProjectRole('VIEWER'), async (req, res) => {
+  const result = await compare(req);
+  const guide = buildMigrationGuide({
+    base: result.base.label,
+    target: result.target.label,
+    score: result.score,
+    changes: result.changes,
+  });
+  if (req.query.format !== 'markdown') {
+    res.json({ guide });
+    return;
   }
-  return {
-    total: changes.length,
-    apiWide: changes.filter((c) => !c.operation).length,
-    operationsAdded: added,
-    operationsRemoved: removed,
-    operationsChanged: touched.size,
-  };
-}
+  if (req.query.download) {
+    const safe = (s: string) => s.replace(/[^\w.-]+/g, '_');
+    res.attachment(`migration-${safe(result.base.label)}-to-${safe(result.target.label)}.md`);
+  }
+  res.type('text/markdown; charset=utf-8').send(guideToMarkdown(guide));
+});

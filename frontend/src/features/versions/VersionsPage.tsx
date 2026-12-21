@@ -1,5 +1,6 @@
 import { FileCode2, Upload } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useComparisons, type StoredComparison } from '@/api/compare';
 import { canAct } from '@/api/projects';
 import { specKind, useVersions } from '@/api/versions';
 import { Alert } from '@/components/ui/Alert';
@@ -7,6 +8,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Spinner } from '@/components/ui/Spinner';
+import { scoreBand } from '@/features/compare/classification-meta';
 import { useProjectContext } from '@/features/projects/project-context';
 import { formatDateTime } from '@/lib/format';
 
@@ -16,6 +18,7 @@ const uploadLinkClass =
 export function VersionsPage() {
   const { project } = useProjectContext();
   const { data, isLoading, error } = useVersions(project.id);
+  const comparisons = useComparisons(project.id).data ?? [];
   const canUpload = canAct(project.role, 'MAINTAINER') && !project.archivedAt;
 
   if (isLoading) return <Spinner label="Loading versions" />;
@@ -59,8 +62,14 @@ export function VersionsPage() {
             <thead className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
               <tr>
                 <th className="px-5 py-3 font-medium">Version</th>
+                <th
+                  className="px-5 py-3 font-medium"
+                  title="Compatibility score against the previous version"
+                >
+                  Score
+                </th>
                 <th className="px-5 py-3 font-medium">API</th>
-                <th className="hidden px-5 py-3 font-medium md:table-cell">Format</th>
+                <th className="hidden px-5 py-3 font-medium xl:table-cell">Format</th>
                 <th className="px-5 py-3 text-right font-medium">Endpoints</th>
                 <th className="hidden px-5 py-3 font-medium lg:table-cell">Uploaded</th>
               </tr>
@@ -85,6 +94,13 @@ export function VersionsPage() {
                     )}
                   </td>
                   <td className="px-5 py-3">
+                    <ScoreCell
+                      baseId={data![i + 1]?.id}
+                      targetId={v.id}
+                      comparisons={comparisons}
+                    />
+                  </td>
+                  <td className="px-5 py-3">
                     <div className="max-w-[16rem] truncate">{v.title}</div>
                     {v.apiVersion && (
                       <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -92,7 +108,7 @@ export function VersionsPage() {
                       </div>
                     )}
                   </td>
-                  <td className="hidden px-5 py-3 md:table-cell">
+                  <td className="hidden px-5 py-3 xl:table-cell">
                     <div className="whitespace-nowrap">{specKind(v.specVersion)}</div>
                     <div className="text-xs text-slate-500 dark:text-slate-400">{v.format}</div>
                   </td>
@@ -108,5 +124,47 @@ export function VersionsPage() {
         </Card>
       )}
     </div>
+  );
+}
+
+/** Score of a version against the one uploaded before it, linking to the comparison. */
+function ScoreCell({
+  baseId,
+  targetId,
+  comparisons,
+}: {
+  baseId: string | undefined;
+  targetId: string;
+  comparisons: StoredComparison[];
+}) {
+  if (!baseId) return <span className="text-xs text-slate-400">First version</span>;
+  const c = comparisons.find((x) => x.base.id === baseId && x.target.id === targetId);
+  const to = `../compare?base=${baseId}&target=${targetId}`;
+  if (!c) {
+    return (
+      <Link
+        to={to}
+        relative="path"
+        className="text-xs text-brand-700 hover:underline dark:text-brand-300"
+      >
+        Compare
+      </Link>
+    );
+  }
+  const band = scoreBand(c.score);
+  return (
+    <Link
+      to={to}
+      relative="path"
+      className="group block whitespace-nowrap"
+      aria-label={`Score ${c.score}, view comparison`}
+    >
+      <span className={`text-base font-semibold tabular-nums group-hover:underline ${band.text}`}>
+        {c.score}
+      </span>
+      <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400">
+        {c.breakingCount ? `${c.breakingCount} breaking` : band.label}
+      </span>
+    </Link>
   );
 }

@@ -4,6 +4,7 @@ import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import { requireProjectRole } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
+import { compareWithPrevious, neighbours } from '../comparisons/service';
 import { assertProjectWritable } from '../projects/service';
 import { createVersionSchema, specContentSchema, updateVersionSchema } from './schemas';
 import {
@@ -97,6 +98,8 @@ versionsRouter.post('/', requireProjectRole('MAINTAINER'), async (req, res) => {
       endpoints: version.endpointCount,
     },
   });
+  // Score the upload against the previous version straight away, so history and dashboards have it.
+  await compareWithPrevious(projectId, version.id, req.user!.id);
   res.status(201).json({ version, warnings: spec.warnings });
 });
 
@@ -167,7 +170,10 @@ versionsRouter.delete('/:versionId', requireProjectRole('MAINTAINER'), async (re
   const { projectId, versionId } = ids(req.params);
   await assertProjectWritable(projectId);
   const version = await getVersion(projectId, versionId);
-  await prisma.apiVersion.delete({ where: { id: versionId } });
+  const { newer } = await neighbours(projectId, versionId);
+  await prisma.apiVersion.delete({ where: { id: versionId } }); // cascades to its comparisons
+  // Close the gap: compare the version after the deleted one with the one before it.
+  if (newer) await compareWithPrevious(projectId, newer, req.user!.id);
   await recordAudit(req, {
     action: 'version.deleted',
     entityType: 'ApiVersion',

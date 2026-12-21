@@ -48,8 +48,40 @@ const versions = [version('v3', '3.0.0', 3), version('v2', '2.0.0', 2), version(
 const result = (base: string, target: string): CompareResult => ({
   base: { ...versions.find((v) => v.id === base)!, title: 'Orders API' },
   target: { ...versions.find((v) => v.id === target)!, title: 'Orders API' },
+  comparisonId: 'c1',
+  impact: {
+    consumersTotal: 2,
+    affected: [
+      {
+        consumerId: 'k1',
+        name: 'Checkout',
+        risk: 'BREAKING',
+        maxSeverity: 'CRITICAL',
+        breaking: 2,
+        potentiallyBreaking: 0,
+        changeIndexes: [1, 2],
+        endpoints: ['POST /orders', 'POST /orders/{id}/cancel'],
+      },
+    ],
+    unaffected: [{ consumerId: 'k2', name: 'Status page' }],
+  },
+  createdAt: '2026-12-03T10:00:00.000Z',
   engineVersion: '1.0.0',
   rulesVersion: '1.0.0',
+  scoreVersion: '1.0.0',
+  score: 40,
+  scoreBreakdown: {
+    scoreVersion: '1.0.0',
+    score: 40,
+    totalDeduction: 60,
+    clamped: false,
+    weights: { CRITICAL: 30, HIGH: 20, MEDIUM: 10, LOW: 4, INFO: 0 },
+    factors: { BREAKING: 1, POTENTIALLY_BREAKING: 0.4, NON_BREAKING: 0, DOCUMENTATION: 0 },
+    lines: [
+      { classification: 'BREAKING', severity: 'CRITICAL', count: 2, pointsEach: 30, points: 60 },
+      { classification: 'NON_BREAKING', severity: 'INFO', count: 1, pointsEach: 0, points: 0 },
+    ],
+  },
   summary: {
     total: 3,
     apiWide: 1,
@@ -73,6 +105,8 @@ const result = (base: string, target: string): CompareResult => ({
       classification: 'NON_BREAKING',
       severity: 'INFO',
       explanation: 'A new base URL is available; existing URLs keep working.',
+      migration: 'Optional: https://api.test/v2 can be used as a base URL.',
+      points: 0,
     },
     {
       ruleId: 'request.schema.property.added.required',
@@ -83,6 +117,8 @@ const result = (base: string, target: string): CompareResult => ({
       classification: 'BREAKING',
       severity: 'CRITICAL',
       explanation: 'Requests without the field "currency" in the request body will be rejected.',
+      migration: 'Include the field "currency" in the request body in every request.',
+      points: 30,
     },
     {
       ruleId: 'operation.removed',
@@ -92,6 +128,8 @@ const result = (base: string, target: string): CompareResult => ({
       classification: 'BREAKING',
       severity: 'CRITICAL',
       explanation: 'Every call to this endpoint will now fail (typically 404 or 405).',
+      migration: 'Stop calling POST /orders/{id}/cancel.',
+      points: 30,
     },
   ],
 });
@@ -247,5 +285,182 @@ describe('compare page', () => {
     renderApp('/projects/p1/compare');
     expect(await screen.findByText('Backward compatible')).toBeInTheDocument();
     expect(screen.getByText(/Existing clients keep working/)).toBeInTheDocument();
+  });
+
+  it('shows the compatibility score and how it was calculated', async () => {
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': { body: result('v2', 'v3') },
+    });
+    renderApp('/projects/p1/compare');
+    expect(await screen.findByTestId('score')).toHaveTextContent('40');
+    expect(screen.getByRole('meter', { name: 'Compatibility score' })).toHaveAttribute(
+      'aria-valuenow',
+      '40',
+    );
+    expect(screen.getByText('High risk')).toBeInTheDocument();
+    expect(screen.getAllByText('−30 pts')).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole('button', { name: 'How this score is calculated' }));
+    const deductions = screen.getByRole('table', { name: 'Deductions' });
+    expect(within(deductions).getByText('−60')).toBeInTheDocument();
+    expect(within(deductions).getByText(/Score: 100 − 60/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Severity weight' })).toHaveTextContent(
+      'Critical30 pts',
+    );
+  });
+
+  it("shows each version's score against the previous one, on the versions list and overview", async () => {
+    const stored = {
+      id: 'c1',
+      base: { ...versions[1]!, title: 'Orders API' },
+      target: { ...versions[0]!, title: 'Orders API' },
+      score: 40,
+      breakingCount: 2,
+      potentiallyBreakingCount: 0,
+      nonBreakingCount: 1,
+      documentationCount: 0,
+      totalChanges: 3,
+      maxSeverity: 'CRITICAL',
+      createdAt: '2026-12-03T10:00:00.000Z',
+      current: true,
+    };
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': {
+        body: {
+          project: {
+            ...project,
+            latestVersion: { id: 'v3', label: '3.0.0', createdAt: versions[0]!.createdAt },
+          },
+        },
+      },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/comparisons': { body: { data: [stored] } },
+    });
+    const { router } = renderApp('/projects/p1/versions');
+
+    const link = await screen.findByRole('link', { name: 'Score 40, view comparison' });
+    expect(link).toHaveTextContent('2 breaking');
+    expect(screen.getByText('First version')).toBeInTheDocument(); // v1 has nothing before it
+    expect(
+      within(screen.getByRole('table')).getByRole('link', { name: 'Compare' }),
+    ).toHaveAttribute('href', '/projects/p1/compare?base=v1&target=v2');
+    await userEvent.click(link);
+    await waitFor(() => expect(router.state.location.search).toBe('?base=v2&target=v3'));
+
+    await router.navigate('/projects/p1');
+    expect(await screen.findByText('Latest compatibility score')).toBeInTheDocument();
+    expect(screen.getByText(/2\.0\.0 → 3\.0\.0/)).toBeInTheDocument();
+  });
+
+  it('shows which consumers are affected and filters changes to one of them', async () => {
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': { body: result('v2', 'v3') },
+    });
+    renderApp('/projects/p1/compare');
+    const list = await screen.findByRole('list', { name: 'Affected consumers' });
+    expect(within(list).getByText('Checkout')).toBeInTheDocument();
+    expect(within(list).getByText(/2 breaking on 2 endpoints/)).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 affected')).toBeInTheDocument();
+    expect(screen.getByText('Not affected: Status page')).toBeInTheDocument();
+
+    await userEvent.click(within(list).getByRole('button', { name: 'Show changes for Checkout' }));
+    expect(screen.getByText('Showing 2 of 3')).toBeInTheDocument();
+    expect(screen.queryByText('Server https://api.test/v2 added')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByText('Showing 3 of 3')).toBeInTheDocument();
+  });
+
+  it('suggests adding consumers when none are registered', async () => {
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': {
+        body: {
+          ...result('v2', 'v3'),
+          impact: { consumersTotal: 0, affected: [], unaffected: [] },
+        },
+      },
+    });
+    renderApp('/projects/p1/compare');
+    expect(await screen.findByRole('link', { name: 'Add the apps that use it' })).toHaveAttribute(
+      'href',
+      '/projects/p1/consumers',
+    );
+  });
+
+  it('shows what to do for each breaking change and a migration guide that can be copied', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const markdown = '# Migration guide: 2.0.0 → 3.0.0\n';
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': { body: result('v2', 'v3') },
+      'GET /api/projects/p1/compare/guide': ({ url }) =>
+        url.includes('format=markdown')
+          ? { body: markdown }
+          : {
+              body: {
+                guide: {
+                  base: '2.0.0',
+                  target: '3.0.0',
+                  score: 40,
+                  verdict: 'BREAKING',
+                  required: [
+                    {
+                      endpoint: 'POST /orders',
+                      items: [
+                        {
+                          severity: 'CRITICAL',
+                          message: 'Required property "currency" added',
+                          action:
+                            'Include the field "currency" in the request body in every request.',
+                          location: 'requestBody',
+                        },
+                      ],
+                    },
+                  ],
+                  review: [],
+                  deprecations: [],
+                  providerAlternatives: [
+                    {
+                      endpoint: 'POST /orders',
+                      change: 'Required property "currency" added',
+                      suggestion: 'Make the new field optional with a server-side default.',
+                    },
+                  ],
+                },
+              },
+            },
+    });
+    renderApp('/projects/p1/compare');
+    expect(
+      await screen.findByText('Include the field "currency" in the request body in every request.'),
+    ).toBeInTheDocument();
+    // Safe changes don't get a "What to do" line.
+    expect(screen.queryByText(/can be used as a base URL/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Migration guide' }));
+    expect(await screen.findByText('Required changes')).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Done: Required property "currency" added' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Make the new field optional with a server-side default.'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy as Markdown' }));
+    // mockApi always JSON-encodes bodies; the real endpoint sends the Markdown as plain text.
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(JSON.stringify(markdown)));
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 });

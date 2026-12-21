@@ -16,7 +16,9 @@ import {
   useCompare,
   type Classification,
   type CompareSummary,
+  type ScoreBreakdown,
   type DetectedChange,
+  type ImpactReport,
   type Severity,
 } from '@/api/compare';
 import { useVersions, type ApiVersion } from '@/api/versions';
@@ -31,6 +33,9 @@ import { useProjectContext } from '@/features/projects/project-context';
 import { MethodBadge } from '@/features/versions/MethodBadge';
 import { formatDateTime } from '@/lib/format';
 import { ClassificationBadge, SeverityBadge } from './classification';
+import { ImpactPanel } from './ImpactPanel';
+import { MigrationGuideView } from './MigrationGuideView';
+import { ScoreBreakdownPanel, ScoreMeter } from './ScoreCard';
 import { CLASSIFICATIONS, rank, SEVERITIES, SEVERITY_LABEL } from './classification-meta';
 
 interface Group {
@@ -146,7 +151,15 @@ export function ComparePage() {
       ) : result.error ? (
         <Alert>{result.error.message}</Alert>
       ) : result.data ? (
-        <Results changes={result.data.changes} summary={result.data.summary} />
+        <Results
+          changes={result.data.changes}
+          summary={result.data.summary}
+          breakdown={result.data.scoreBreakdown}
+          impact={result.data.impact}
+          projectId={project.id}
+          baseId={result.data.base.id}
+          targetId={result.data.target.id}
+        />
       ) : null}
     </div>
   );
@@ -224,7 +237,7 @@ function Verdict({ summary }: { summary: CompareSummary }) {
   return (
     <div
       role="status"
-      className={clsx('flex items-start gap-3 rounded-xl border p-4', v.className)}
+      className={clsx('flex h-full items-start gap-3 rounded-xl border p-4', v.className)}
     >
       <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
@@ -255,16 +268,37 @@ const COUNT_KEY: Record<Classification, keyof CompareSummary> = {
   DOCUMENTATION: 'documentation',
 };
 
-function Results({ changes, summary }: { changes: DetectedChange[]; summary: CompareSummary }) {
+function Results({
+  changes,
+  summary,
+  breakdown,
+  impact,
+  projectId,
+  baseId,
+  targetId,
+}: {
+  changes: DetectedChange[];
+  summary: CompareSummary;
+  breakdown: ScoreBreakdown;
+  impact: ImpactReport;
+  projectId: string;
+  baseId: string;
+  targetId: string;
+}) {
+  const [view, setView] = useState<'changes' | 'guide'>('changes');
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState<Set<Classification>>(() => new Set(CLASSIFICATIONS));
   const [minSeverity, setMinSeverity] = useState<Severity>('INFO');
+  const [consumerId, setConsumerId] = useState<string | null>(null);
+  const forConsumer = impact.affected.find((a) => a.consumerId === consumerId) ?? null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const maxIndex = SEVERITIES.indexOf(minSeverity);
+    const only = forConsumer ? new Set(forConsumer.changeIndexes) : null;
     return changes.filter(
-      (c) =>
+      (c, i) =>
+        (!only || only.has(i)) &&
         shown.has(c.classification) &&
         SEVERITIES.indexOf(c.severity) <= maxIndex &&
         (!q ||
@@ -277,7 +311,7 @@ function Results({ changes, summary }: { changes: DetectedChange[]; summary: Com
             c.operation?.path ?? '',
           ].some((s) => s.toLowerCase().includes(q))),
     );
-  }, [changes, query, shown, minSeverity]);
+  }, [changes, query, shown, minSeverity, forConsumer]);
   const groups = useMemo(() => groupChanges(filtered), [filtered]);
 
   if (summary.total === 0) {
@@ -302,76 +336,130 @@ function Results({ changes, summary }: { changes: DetectedChange[]; summary: Com
 
   return (
     <div className="space-y-4">
-      <Verdict summary={summary} />
+      <div className="flex flex-col gap-3 md:flex-row">
+        <ScoreMeter score={breakdown.score} />
+        <div className="min-w-0 flex-1">
+          <Verdict summary={summary} />
+        </div>
+      </div>
+      <ScoreBreakdownPanel breakdown={breakdown} />
+      <ImpactPanel impact={impact} selected={consumerId} onSelect={setConsumerId} />
 
       <div
-        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
-        role="group"
-        aria-label="Show changes by classification"
+        role="tablist"
+        aria-label="Comparison view"
+        className="flex gap-1 border-b border-slate-200 dark:border-slate-800"
       >
-        {CLASSIFICATIONS.map((c) => {
-          const on = shown.has(c);
-          return (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggle(c)}
-              className={clsx(
-                'rounded-xl border p-4 text-left transition',
-                on
-                  ? 'border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
-                  : 'border-dashed border-slate-300 bg-transparent opacity-50 dark:border-slate-700',
-              )}
-            >
-              <ClassificationBadge value={c} />
-              <div className="mt-2 text-2xl font-semibold tabular-nums">
-                {summary[COUNT_KEY[c]] as number}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative w-full sm:max-w-sm">
-          <Search
-            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
-            aria-hidden
-          />
-          <Input
-            aria-label="Filter changes"
-            placeholder="Filter by path, field, rule…"
-            className="pl-9"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">
-          Minimum severity
-          <Select
-            className="w-32"
-            value={minSeverity}
-            onChange={(e) => setMinSeverity(e.target.value as Severity)}
+        {(
+          [
+            ['changes', `All changes (${summary.total})`],
+            ['guide', 'Migration guide'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => setView(key)}
+            className={clsx(
+              '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+              view === key
+                ? 'border-brand-600 text-brand-700 dark:text-brand-300'
+                : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200',
+            )}
           >
-            {SEVERITIES.map((s) => (
-              <option key={s} value={s}>
-                {SEVERITY_LABEL[s]}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <span className="whitespace-nowrap text-sm text-slate-500 sm:ml-auto dark:text-slate-400">
-          Showing {filtered.length} of {summary.total}
-        </span>
+            {label}
+          </button>
+        ))}
       </div>
 
-      {groups.length === 0 && (
-        <p className="text-sm text-slate-500">No changes match these filters.</p>
+      {view === 'guide' ? (
+        <MigrationGuideView projectId={projectId} base={baseId} target={targetId} />
+      ) : (
+        <>
+          <div
+            className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+            role="group"
+            aria-label="Show changes by classification"
+          >
+            {CLASSIFICATIONS.map((c) => {
+              const on = shown.has(c);
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => toggle(c)}
+                  className={clsx(
+                    'rounded-xl border p-4 text-left transition',
+                    on
+                      ? 'border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
+                      : 'border-dashed border-slate-300 bg-transparent opacity-50 dark:border-slate-700',
+                  )}
+                >
+                  <ClassificationBadge value={c} />
+                  <div className="mt-2 text-2xl font-semibold tabular-nums">
+                    {summary[COUNT_KEY[c]] as number}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:max-w-sm">
+              <Search
+                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
+                aria-hidden
+              />
+              <Input
+                aria-label="Filter changes"
+                placeholder="Filter by path, field, rule…"
+                className="pl-9"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">
+              Minimum severity
+              <Select
+                className="w-32"
+                value={minSeverity}
+                onChange={(e) => setMinSeverity(e.target.value as Severity)}
+              >
+                {SEVERITIES.map((s) => (
+                  <option key={s} value={s}>
+                    {SEVERITY_LABEL[s]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <span className="whitespace-nowrap text-sm text-slate-500 sm:ml-auto dark:text-slate-400">
+              Showing {filtered.length} of {summary.total}
+            </span>
+          </div>
+
+          {forConsumer && (
+            <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-900/40 dark:text-brand-200">
+              Showing only changes that affect <strong>{forConsumer.name}</strong>
+              <button
+                type="button"
+                className="ml-auto text-xs font-medium underline"
+                onClick={() => setConsumerId(null)}
+              >
+                Show all
+              </button>
+            </div>
+          )}
+          {groups.length === 0 && (
+            <p className="text-sm text-slate-500">No changes match these filters.</p>
+          )}
+          {groups.map((g) => (
+            <ChangeGroup key={g.key} group={g} />
+          ))}
+        </>
       )}
-      {groups.map((g) => (
-        <ChangeGroup key={g.key} group={g} />
-      ))}
     </div>
   );
 }
@@ -431,8 +519,20 @@ function ChangeRow({ change }: { change: DetectedChange }) {
             <SeverityBadge value={change.severity} />
             <ClassificationBadge value={change.classification} />
             <span className="text-sm font-medium">{change.message}</span>
+            {change.points > 0 && (
+              <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                −{change.points} pts
+              </span>
+            )}
           </div>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{change.explanation}</p>
+          {(change.classification === 'BREAKING' ||
+            change.classification === 'POTENTIALLY_BREAKING') && (
+            <p className="mt-1 text-sm">
+              <span className="font-medium text-slate-700 dark:text-slate-200">What to do: </span>
+              <span className="text-slate-600 dark:text-slate-300">{change.migration}</span>
+            </p>
+          )}
           <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
             {change.location && <code className="break-all">{change.location}</code>}
             <span className="font-mono text-slate-400">{change.ruleId}</span>

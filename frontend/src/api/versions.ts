@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiFetchText } from './client';
+import { saveFile, safeFileName } from '@/lib/download';
 import { projectKeys } from './projects';
 
 export type HttpMethod = 'GET' | 'PUT' | 'POST' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'PATCH' | 'TRACE';
@@ -86,9 +87,10 @@ export function useVersions(projectId: string) {
   });
 }
 
-export function useVersion(projectId: string, versionId: string) {
+export function useVersion(projectId: string, versionId: string | undefined) {
   return useQuery({
-    queryKey: versionKeys.detail(projectId, versionId),
+    queryKey: versionKeys.detail(projectId, versionId ?? ''),
+    enabled: Boolean(versionId),
     queryFn: () =>
       apiFetch<{ version: VersionDetail }>(`${base(projectId)}/${versionId}`).then(
         (r) => r.version,
@@ -179,13 +181,9 @@ export async function downloadRawSpec(
 ) {
   const text = await apiFetchText(`${base(projectId)}/${version.id}/raw`);
   const ext = version.format === 'JSON' ? 'json' : 'yaml';
-  const name = `${slug}-${version.label}`.replace(/[^A-Za-z0-9._-]+/g, '_');
-  const url = URL.createObjectURL(
-    new Blob([text], { type: version.format === 'JSON' ? 'application/json' : 'application/yaml' }),
+  saveFile(
+    text,
+    `${safeFileName(`${slug}-${version.label}`)}.${ext}`,
+    version.format === 'JSON' ? 'application/json' : 'application/yaml',
   );
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${name}.${ext}`;
-  a.click();
-  URL.revokeObjectURL(url);
 }

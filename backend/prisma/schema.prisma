@@ -180,6 +180,8 @@ model Comparison {
   /// Highest severity found, null when there are no changes
   maxSeverity              Severity?
   engineVersion            String   @db.VarChar(20)
+  rulesVersion             String   @db.VarChar(20)
+  scoreVersion             String   @db.VarChar(20)
   createdById              String?
   createdAt                DateTime @default(now())
 
@@ -196,21 +198,28 @@ model Comparison {
 model Change {
   id             String               @id @default(cuid())
   comparisonId   String
+  /// Order in which the engine reported the change (rows have no inherent order in MySQL)
+  position       Int
   ruleId         String               @db.VarChar(64)
   classification ChangeClassification
   severity       Severity
+  /// Engine operation key, e.g. "GET /orders/{}"; null for API-wide changes
+  operationKey   String?              @db.Text
   method         String?              @db.VarChar(10)
-  path           String?              @db.VarChar(500)
+  path           String?              @db.Text
   /// JSON-pointer-like location inside the operation, e.g. "requestBody.content.application/json.schema.properties.email"
-  location       String               @db.VarChar(1000)
+  location       String               @db.Text
   message        String               @db.Text
   explanation    String               @db.Text
-  migration      String               @db.Text
+  /// Migration recommendation (Phase 9)
+  migration      String?              @db.Text
   before         Json?
   after          Json?
+  details        Json?
 
   comparison Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
 
+  @@index([comparisonId, position])
   @@index([comparisonId, severity])
   @@index([comparisonId, classification])
 }

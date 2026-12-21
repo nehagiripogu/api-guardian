@@ -6,6 +6,7 @@ import { AuthCallbackPage } from '@/features/auth/AuthCallbackPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { RegisterPage } from '@/features/auth/RegisterPage';
 import { ComparePage } from '@/features/compare/ComparePage';
+import { ConsumersPage } from '@/features/consumers/ConsumersPage';
 import { HomePage } from '@/features/home/HomePage';
 import { ProjectLayout } from '@/features/projects/ProjectLayout';
 import { ProjectMembersPage } from '@/features/projects/ProjectMembersPage';
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
               { path: 'versions/new', element: <UploadVersionPage /> },
               { path: 'versions/:versionId', element: <VersionDetailPage /> },
               { path: 'compare', element: <ComparePage /> },
+              { path: 'consumers', element: <ConsumersPage /> },
               { path: 'members', element: <ProjectMembersPage /> },
               { path: 'settings', element: <ProjectSettingsPage /> },
             ],

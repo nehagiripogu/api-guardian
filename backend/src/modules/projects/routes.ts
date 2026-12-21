@@ -4,10 +4,23 @@ import { prisma } from '../../lib/prisma';
 import { requireAuth, requireProjectRole } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
 import { compareRouter } from '../compare/routes';
+import { comparisonsRouter } from '../comparisons/routes';
+import { consumersRouter } from '../consumers/routes';
 import { versionsRouter } from '../versions/routes';
 import { membersRouter } from './members.routes';
-import { deleteProjectSchema, listProjectsQuery, projectInputSchema, projectUpdateSchema } from './schemas';
-import { assertProjectWritable, createProject, getProject, listProjects, toProjectDto } from './service';
+import {
+  deleteProjectSchema,
+  listProjectsQuery,
+  projectInputSchema,
+  projectUpdateSchema,
+} from './schemas';
+import {
+  assertProjectWritable,
+  createProject,
+  getProject,
+  listProjects,
+  toProjectDto,
+} from './service';
 
 export const projectsRouter = Router();
 projectsRouter.use(requireAuth);
@@ -59,14 +72,24 @@ projectsRouter.patch('/:projectId', requireProjectRole('MAINTAINER'), async (req
 projectsRouter.post('/:projectId/archive', requireProjectRole('OWNER'), async (req, res) => {
   const projectId = pid(req.params);
   await prisma.project.update({ where: { id: projectId }, data: { archivedAt: new Date() } });
-  await recordAudit(req, { action: 'project.archived', entityType: 'Project', entityId: projectId, projectId });
+  await recordAudit(req, {
+    action: 'project.archived',
+    entityType: 'Project',
+    entityId: projectId,
+    projectId,
+  });
   res.json({ project: toProjectDto(await getProject(projectId), req.projectRole!) });
 });
 
 projectsRouter.post('/:projectId/restore', requireProjectRole('OWNER'), async (req, res) => {
   const projectId = pid(req.params);
   await prisma.project.update({ where: { id: projectId }, data: { archivedAt: null } });
-  await recordAudit(req, { action: 'project.restored', entityType: 'Project', entityId: projectId, projectId });
+  await recordAudit(req, {
+    action: 'project.restored',
+    entityType: 'Project',
+    entityId: projectId,
+    projectId,
+  });
   res.json({ project: toProjectDto(await getProject(projectId), req.projectRole!) });
 });
 
@@ -78,7 +101,8 @@ projectsRouter.delete('/:projectId', requireProjectRole('OWNER'), async (req, re
     where: { id: projectId },
     include: { _count: { select: { versions: true, members: true } } },
   });
-  if (confirm !== project.name) throw AppError.badRequest('Type the project name exactly to confirm deletion');
+  if (confirm !== project.name)
+    throw AppError.badRequest('Type the project name exactly to confirm deletion');
 
   await prisma.project.delete({ where: { id: projectId } });
   await recordAudit(req, {
@@ -86,7 +110,12 @@ projectsRouter.delete('/:projectId', requireProjectRole('OWNER'), async (req, re
     entityType: 'Project',
     entityId: projectId,
     projectId,
-    metadata: { name: project.name, slug: project.slug, versions: project._count.versions, members: project._count.members },
+    metadata: {
+      name: project.name,
+      slug: project.slug,
+      versions: project._count.versions,
+      members: project._count.members,
+    },
   });
   res.status(204).end();
 });
@@ -94,3 +123,5 @@ projectsRouter.delete('/:projectId', requireProjectRole('OWNER'), async (req, re
 projectsRouter.use('/:projectId/members', membersRouter);
 projectsRouter.use('/:projectId/versions', versionsRouter);
 projectsRouter.use('/:projectId/compare', compareRouter);
+projectsRouter.use('/:projectId/comparisons', comparisonsRouter);
+projectsRouter.use('/:projectId/consumers', consumersRouter);
