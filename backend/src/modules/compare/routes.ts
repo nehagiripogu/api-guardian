@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { diffSpecs, ENGINE_VERSION, type DetectedChange } from '../../engine/diff';
+import { classify, RULES_VERSION, summarizeClassified } from '../../engine/rules';
 import type { NormalizedSpec } from '../../engine/types';
 import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
@@ -20,8 +21,8 @@ const query = z
   });
 
 /**
- * Live diff of two versions of this project. Nothing is stored: classification, severity and the
- * compatibility score (which stored comparisons require) are added in later phases.
+ * Live, classified diff of two versions of this project. Nothing is stored yet: stored comparisons
+ * also need the compatibility score (Phase 7).
  */
 compareRouter.get('/', requireProjectRole('VIEWER'), async (req, res) => {
   const projectId = req.params.projectId as string;
@@ -45,13 +46,14 @@ compareRouter.get('/', requireProjectRole('VIEWER'), async (req, res) => {
   const changes = diffSpecs(
     a.normalized as unknown as NormalizedSpec,
     b.normalized as unknown as NormalizedSpec,
-  );
+  ).map(classify);
   const strip = ({ normalized: _n, ...meta }: typeof a) => meta;
   res.json({
     base: strip(a),
     target: strip(b),
     engineVersion: ENGINE_VERSION,
-    summary: summarize(changes),
+    rulesVersion: RULES_VERSION,
+    summary: { ...summarize(changes), ...summarizeClassified(changes) },
     changes,
   });
 });

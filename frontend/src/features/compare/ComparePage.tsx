@@ -6,11 +6,19 @@ import {
   CircleCheck,
   GitCompare,
   Globe,
+  OctagonAlert,
   Search,
+  TriangleAlert,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useCompare, type DetectedChange } from '@/api/compare';
+import {
+  useCompare,
+  type Classification,
+  type CompareSummary,
+  type DetectedChange,
+  type Severity,
+} from '@/api/compare';
 import { useVersions, type ApiVersion } from '@/api/versions';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -22,6 +30,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useProjectContext } from '@/features/projects/project-context';
 import { MethodBadge } from '@/features/versions/MethodBadge';
 import { formatDateTime } from '@/lib/format';
+import { ClassificationBadge, SeverityBadge } from './classification';
+import { CLASSIFICATIONS, rank, SEVERITIES, SEVERITY_LABEL } from './classification-meta';
 
 interface Group {
   key: string;
@@ -30,7 +40,10 @@ interface Group {
   changes: DetectedChange[];
 }
 
-/** Keeps the engine's order; one group per operation plus one for API-wide changes. */
+/**
+ * One group per operation plus one for API-wide changes. Worst changes first, inside each group and
+ * across groups; ties keep the engine's (path) order because Array.prototype.sort is stable.
+ */
 function groupChanges(changes: DetectedChange[]): Group[] {
   const groups = new Map<string, Group>();
   for (const c of changes) {
@@ -44,7 +57,9 @@ function groupChanges(changes: DetectedChange[]): Group[] {
     if (c.ruleId === 'operation.removed') group.status = 'removed';
     group.changes.push(c);
   }
-  return [...groups.values()];
+  const list = [...groups.values()];
+  for (const g of list) g.changes.sort((a, b) => rank(a) - rank(b));
+  return list.sort((a, b) => rank(a.changes[0]!) - rank(b.changes[0]!));
 }
 
 export function ComparePage() {
@@ -174,29 +189,95 @@ function VersionPicker({
   );
 }
 
-function Results({
-  changes,
-  summary,
-}: {
-  changes: DetectedChange[];
-  summary: {
-    total: number;
-    apiWide: number;
-    operationsAdded: number;
-    operationsRemoved: number;
-    operationsChanged: number;
-  };
-}) {
+const VERDICT = {
+  BREAKING: {
+    icon: OctagonAlert,
+    title: 'Breaking changes',
+    text: 'Existing clients will fail against the target version unless they are updated.',
+    className:
+      'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-100',
+  },
+  POTENTIALLY_BREAKING: {
+    icon: TriangleAlert,
+    title: 'Potentially breaking changes',
+    text: 'Nothing is certain to break, but some clients may be affected. Review the highlighted changes.',
+    className:
+      'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100',
+  },
+  COMPATIBLE: {
+    icon: CircleCheck,
+    title: 'Backward compatible',
+    text: 'Existing clients keep working against the target version.',
+    className:
+      'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100',
+  },
+};
+
+function Verdict({ summary }: { summary: CompareSummary }) {
+  const kind = summary.breaking
+    ? 'BREAKING'
+    : summary.potentiallyBreaking
+      ? 'POTENTIALLY_BREAKING'
+      : 'COMPATIBLE';
+  const v = VERDICT[kind];
+  const Icon = v.icon;
+  return (
+    <div
+      role="status"
+      className={clsx('flex items-start gap-3 rounded-xl border p-4', v.className)}
+    >
+      <Icon className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2 font-semibold">
+          {v.title}
+          {summary.maxSeverity && kind !== 'COMPATIBLE' && (
+            <span className="text-sm font-normal">
+              · highest severity {SEVERITY_LABEL[summary.maxSeverity]}
+            </span>
+          )}
+        </div>
+        <p className="mt-0.5 text-sm opacity-90">{v.text}</p>
+        <p className="mt-1 text-xs opacity-75">
+          {summary.total} change{summary.total === 1 ? '' : 's'}: {summary.operationsAdded} endpoint
+          {summary.operationsAdded === 1 ? '' : 's'} added, {summary.operationsRemoved} removed,{' '}
+          {summary.operationsChanged} changed
+          {summary.apiWide > 0 && `, ${summary.apiWide} API-wide`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+const COUNT_KEY: Record<Classification, keyof CompareSummary> = {
+  BREAKING: 'breaking',
+  POTENTIALLY_BREAKING: 'potentiallyBreaking',
+  NON_BREAKING: 'nonBreaking',
+  DOCUMENTATION: 'documentation',
+};
+
+function Results({ changes, summary }: { changes: DetectedChange[]; summary: CompareSummary }) {
   const [query, setQuery] = useState('');
+  const [shown, setShown] = useState<Set<Classification>>(() => new Set(CLASSIFICATIONS));
+  const [minSeverity, setMinSeverity] = useState<Severity>('INFO');
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return changes;
-    return changes.filter((c) =>
-      [c.message, c.location, c.ruleId, c.operation?.method ?? '', c.operation?.path ?? ''].some(
-        (s) => s.toLowerCase().includes(q),
-      ),
+    const maxIndex = SEVERITIES.indexOf(minSeverity);
+    return changes.filter(
+      (c) =>
+        shown.has(c.classification) &&
+        SEVERITIES.indexOf(c.severity) <= maxIndex &&
+        (!q ||
+          [
+            c.message,
+            c.explanation,
+            c.location,
+            c.ruleId,
+            c.operation?.method ?? '',
+            c.operation?.path ?? '',
+          ].some((s) => s.toLowerCase().includes(q))),
     );
-  }, [changes, query]);
+  }, [changes, query, shown, minSeverity]);
   const groups = useMemo(() => groupChanges(filtered), [filtered]);
 
   if (summary.total === 0) {
@@ -211,41 +292,82 @@ function Results({
     );
   }
 
-  const stats = [
-    { label: 'Changes', value: summary.total },
-    { label: 'Endpoints added', value: summary.operationsAdded },
-    { label: 'Endpoints removed', value: summary.operationsRemoved },
-    { label: 'Endpoints changed', value: summary.operationsChanged },
-    { label: 'API-wide', value: summary.apiWide },
-  ];
+  const toggle = (c: Classification) =>
+    setShown((prev) => {
+      const next = new Set(prev);
+      if (next.has(c)) next.delete(c);
+      else next.add(c);
+      return next;
+    });
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {stats.map((s) => (
-          <Card key={s.label} className="p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">{s.label}</div>
-            <div className="mt-1 text-xl font-semibold tabular-nums">{s.value}</div>
-          </Card>
-        ))}
+      <Verdict summary={summary} />
+
+      <div
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+        role="group"
+        aria-label="Show changes by classification"
+      >
+        {CLASSIFICATIONS.map((c) => {
+          const on = shown.has(c);
+          return (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(c)}
+              className={clsx(
+                'rounded-xl border p-4 text-left transition',
+                on
+                  ? 'border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'
+                  : 'border-dashed border-slate-300 bg-transparent opacity-50 dark:border-slate-700',
+              )}
+            >
+              <ClassificationBadge value={c} />
+              <div className="mt-2 text-2xl font-semibold tabular-nums">
+                {summary[COUNT_KEY[c]] as number}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="relative max-w-sm">
-        <Search
-          className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
-          aria-hidden
-        />
-        <Input
-          aria-label="Filter changes"
-          placeholder="Filter by path, field, rule…"
-          className="pl-9"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="relative w-full sm:max-w-sm">
+          <Search
+            className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
+            aria-hidden
+          />
+          <Input
+            aria-label="Filter changes"
+            placeholder="Filter by path, field, rule…"
+            className="pl-9"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm text-slate-600 dark:text-slate-400">
+          Minimum severity
+          <Select
+            className="w-32"
+            value={minSeverity}
+            onChange={(e) => setMinSeverity(e.target.value as Severity)}
+          >
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                {SEVERITY_LABEL[s]}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <span className="whitespace-nowrap text-sm text-slate-500 sm:ml-auto dark:text-slate-400">
+          Showing {filtered.length} of {summary.total}
+        </span>
       </div>
 
       {groups.length === 0 && (
-        <p className="text-sm text-slate-500">No changes match the filter.</p>
+        <p className="text-sm text-slate-500">No changes match these filters.</p>
       )}
       {groups.map((g) => (
         <ChangeGroup key={g.key} group={g} />
@@ -254,14 +376,8 @@ function Results({
   );
 }
 
-const STATUS_BADGE = {
-  added: <Badge tone="success">New endpoint</Badge>,
-  removed: <Badge tone="danger">Removed endpoint</Badge>,
-  changed: null,
-  api: null,
-};
-
 function ChangeGroup({ group }: { group: Group }) {
+  const worst = group.changes[0]!;
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900/60">
@@ -275,8 +391,10 @@ function ChangeGroup({ group }: { group: Group }) {
             <Globe className="h-4 w-4 text-slate-400" aria-hidden /> API-wide
           </span>
         )}
-        {STATUS_BADGE[group.status]}
-        <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">
+        {group.status === 'added' && <Badge tone="success">New endpoint</Badge>}
+        {group.status === 'removed' && <Badge tone="danger">Removed endpoint</Badge>}
+        <span className="ml-auto flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+          {worst.classification === 'BREAKING' && <SeverityBadge value={worst.severity} />}
           {group.changes.length} change{group.changes.length === 1 ? '' : 's'}
         </span>
       </div>
@@ -293,7 +411,7 @@ function ChangeRow({ change }: { change: DetectedChange }) {
   const [open, setOpen] = useState(false);
   const hasDetail = change.before !== undefined || change.after !== undefined;
   return (
-    <li className="px-4 py-2.5">
+    <li className="px-4 py-3">
       <div className="flex items-start gap-2">
         {hasDetail ? (
           <button
@@ -309,8 +427,13 @@ function ChangeRow({ change }: { change: DetectedChange }) {
           <span className="w-4 shrink-0" />
         )}
         <div className="min-w-0 flex-1">
-          <div className="text-sm">{change.message}</div>
-          <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2">
+            <SeverityBadge value={change.severity} />
+            <ClassificationBadge value={change.classification} />
+            <span className="text-sm font-medium">{change.message}</span>
+          </div>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{change.explanation}</p>
+          <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500 dark:text-slate-400">
             {change.location && <code className="break-all">{change.location}</code>}
             <span className="font-mono text-slate-400">{change.ruleId}</span>
           </div>

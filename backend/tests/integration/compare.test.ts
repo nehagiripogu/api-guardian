@@ -56,17 +56,29 @@ describe('compare versions', () => {
       operationsAdded: 1,
       operationsRemoved: 1,
       operationsChanged: 4,
+      breaking: 8,
+      potentiallyBreaking: 8,
+      nonBreaking: 5,
+      documentation: 1,
+      maxSeverity: 'CRITICAL',
+      bySeverity: { CRITICAL: 7, HIGH: 0, MEDIUM: 8, LOW: 1, INFO: 6 },
     });
+    expect(res.body.rulesVersion).toMatch(/^\d+\.\d+\.\d+$/);
     expect(res.body.changes[0]).toMatchObject({
       ruleId: 'server.added',
       operation: null,
       location: 'servers',
+      classification: 'NON_BREAKING',
+      severity: 'INFO',
     });
     expect(res.body.changes).toContainEqual(
       expect.objectContaining({
         ruleId: 'request.schema.property.added.required',
         operation: { key: 'POST /orders', method: 'POST', path: '/orders' },
         message: 'Required property "currency" added',
+        classification: 'BREAKING',
+        severity: 'CRITICAL',
+        explanation: 'Requests without the field "currency" in the request body will be rejected.',
       }),
     );
   });
@@ -77,6 +89,12 @@ describe('compare versions', () => {
     const ids = res.body.changes.map((c: { ruleId: string }) => c.ruleId);
     expect(ids).toContain('request.schema.property.removed'); // currency no longer accepted
     expect(ids).toContain('parameter.removed'); // customerId
+    // Going back, dropping a field clients send is only potentially breaking.
+    expect(
+      res.body.changes.find(
+        (c: { ruleId: string }) => c.ruleId === 'request.schema.property.removed',
+      ).classification,
+    ).toBe('POTENTIALLY_BREAKING');
     expect(await prisma.comparison.count()).toBe(0);
   });
 

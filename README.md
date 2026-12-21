@@ -4,7 +4,7 @@
 
 Upload OpenAPI/Swagger specifications, keep every version, compare any two, and find out exactly what breaks, how badly, and which consumer applications are affected.
 
-> Status: under active development, built phase by phase. Phases 1–5 (setup, authentication and access control, project management, spec upload and versions, comparison engine) are complete.
+> Status: under active development, built phase by phase. Phases 1–6 (setup, authentication and access control, project management, spec upload and versions, comparison engine, breaking-change classification) are complete.
 
 ## Tech stack
 
@@ -65,7 +65,22 @@ The **Compare** tab diffs any two versions of a project (by default the previous
 - request bodies and responses: media types, status codes, response headers, and schema changes such as properties added/removed, required/nullable changes, type widening or narrowing, enum values, length/range/pattern constraints, additionalProperties, array items and oneOf/anyOf alternatives;
 - authentication per endpoint (now required, no longer required, tightened, loosened) and API-wide security schemes, OAuth scopes and servers.
 
-Each change shows where it happened and, where relevant, the value before and after. Whether a change is breaking, its severity and the compatibility score are added in the next phases.
+Each change shows where it happened and, where relevant, the value before and after.
+
+### Classification and severity
+
+Every change is classified from the point of view of an existing client that has not been updated:
+
+| Classification | Meaning | Example |
+|---|---|---|
+| **Breaking** | Existing clients will fail | endpoint removed, new required request field, response field type changed, endpoint now requires authentication |
+| **Potentially breaking** | Some clients may be affected | new enum value in a response, optional response field removed, operationId renamed |
+| **Non-breaking** | Existing clients keep working | new endpoint, new optional parameter, new response field |
+| **Documentation** | Descriptions, summaries and titles only | summary reworded |
+
+Severity (Critical, High, Medium, Low, Info) says how widely clients are hit: *Critical* means every call using the feature fails, *Info* means correct clients are unaffected. The same change can mean opposite things depending on direction: adding a required field breaks clients that **send** it (requests) but not clients that **read** it (responses), and adding an enum value is the reverse. Each change comes with a one-line explanation of why it matters.
+
+The Compare tab shows an overall verdict (breaking, potentially breaking or backward compatible) with the highest severity, lets you show or hide each classification and set a minimum severity, and lists the worst changes first. The compatibility score is added in the next phase.
 
 ## Testing
 
@@ -88,7 +103,7 @@ Tests need MySQL running. Backend integration tests use a separate `apiguardian_
 3. ~~Project management~~
 4. ~~Specification upload and version management~~
 5. ~~Comparison engine~~
-6. Breaking-change classification and severity
+6. ~~Breaking-change classification and severity~~
 7. Compatibility scoring
 8. Consumer tracking and impact analysis
 9. Migration recommendations

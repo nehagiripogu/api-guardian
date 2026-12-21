@@ -49,7 +49,20 @@ const result = (base: string, target: string): CompareResult => ({
   base: { ...versions.find((v) => v.id === base)!, title: 'Orders API' },
   target: { ...versions.find((v) => v.id === target)!, title: 'Orders API' },
   engineVersion: '1.0.0',
-  summary: { total: 3, apiWide: 1, operationsAdded: 0, operationsRemoved: 1, operationsChanged: 1 },
+  rulesVersion: '1.0.0',
+  summary: {
+    total: 3,
+    apiWide: 1,
+    operationsAdded: 0,
+    operationsRemoved: 1,
+    operationsChanged: 1,
+    breaking: 2,
+    potentiallyBreaking: 0,
+    nonBreaking: 1,
+    documentation: 0,
+    maxSeverity: 'CRITICAL',
+    bySeverity: { CRITICAL: 2, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 1 },
+  },
   changes: [
     {
       ruleId: 'server.added',
@@ -57,6 +70,9 @@ const result = (base: string, target: string): CompareResult => ({
       location: 'servers',
       message: 'Server https://api.test/v2 added',
       after: 'https://api.test/v2',
+      classification: 'NON_BREAKING',
+      severity: 'INFO',
+      explanation: 'A new base URL is available; existing URLs keep working.',
     },
     {
       ruleId: 'request.schema.property.added.required',
@@ -64,12 +80,18 @@ const result = (base: string, target: string): CompareResult => ({
       location: 'requestBody.content["application/json"].schema.properties.currency',
       message: 'Required property "currency" added',
       after: { type: 'string', enum: ['EUR', 'USD'] },
+      classification: 'BREAKING',
+      severity: 'CRITICAL',
+      explanation: 'Requests without the field "currency" in the request body will be rejected.',
     },
     {
       ruleId: 'operation.removed',
       operation: { key: 'POST /orders/{}/cancel', method: 'POST', path: '/orders/{id}/cancel' },
       location: '',
       message: 'Endpoint POST /orders/{id}/cancel was removed',
+      classification: 'BREAKING',
+      severity: 'CRITICAL',
+      explanation: 'Every call to this endpoint will now fail (typically 404 or 405).',
     },
   ],
 });
@@ -99,7 +121,20 @@ describe('compare page', () => {
       ),
     ).toBe(true);
 
+    expect(screen.getByRole('status')).toHaveTextContent('Breaking changes');
+    expect(screen.getByRole('status')).toHaveTextContent('highest severity Critical');
+    expect(
+      screen.getByText(
+        'Requests without the field "currency" in the request body will be rejected.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('API-wide', { selector: 'span' })).toBeInTheDocument();
+
+    // Breaking groups come before the non-breaking API-wide one.
+    const headings = screen
+      .getAllByText(/^(API-wide|\/orders.*)$/, { selector: 'code, span' })
+      .map((e) => e.textContent?.trim());
+    expect(headings.at(-1)).toBe('API-wide');
     expect(screen.getByText('Removed endpoint')).toBeInTheDocument();
     expect(screen.getByText('/orders/{id}/cancel')).toBeInTheDocument();
 
@@ -170,5 +205,47 @@ describe('compare page', () => {
     });
     renderApp('/projects/p1/compare');
     expect(await screen.findByText('No differences')).toBeInTheDocument();
+  });
+
+  it('filters by classification and minimum severity', async () => {
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': { body: result('v2', 'v3') },
+    });
+    renderApp('/projects/p1/compare');
+    await screen.findByText('Required property "currency" added');
+    expect(screen.getByText('Showing 3 of 3')).toBeInTheDocument();
+
+    const breaking = screen.getByRole('button', { name: /Breaking\s*2/ });
+    await userEvent.click(breaking);
+    expect(breaking).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Showing 1 of 3')).toBeInTheDocument();
+    expect(screen.queryByText('Required property "currency" added')).not.toBeInTheDocument();
+    await userEvent.click(breaking);
+
+    await userEvent.selectOptions(screen.getByLabelText('Minimum severity'), 'HIGH');
+    expect(screen.getByText('Showing 2 of 3')).toBeInTheDocument();
+    expect(screen.queryByText('Server https://api.test/v2 added')).not.toBeInTheDocument();
+  });
+
+  it('calls a diff without breaking changes backward compatible', async () => {
+    const r = result('v2', 'v3');
+    mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': {
+        body: {
+          ...r,
+          summary: { ...r.summary, total: 1, breaking: 0, maxSeverity: 'INFO' },
+          changes: [r.changes[0]],
+        },
+      },
+    });
+    renderApp('/projects/p1/compare');
+    expect(await screen.findByText('Backward compatible')).toBeInTheDocument();
+    expect(screen.getByText(/Existing clients keep working/)).toBeInTheDocument();
   });
 });

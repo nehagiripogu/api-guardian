@@ -3,6 +3,9 @@ import { apiFetch } from './client';
 import { projectKeys } from './projects';
 import type { HttpMethod } from './versions';
 
+export type Classification = 'BREAKING' | 'POTENTIALLY_BREAKING' | 'NON_BREAKING' | 'DOCUMENTATION';
+export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+
 export interface DetectedChange {
   ruleId: string;
   operation: { key: string; method: HttpMethod; path: string } | null;
@@ -11,6 +14,10 @@ export interface DetectedChange {
   before?: unknown;
   after?: unknown;
   details?: Record<string, unknown>;
+  classification: Classification;
+  severity: Severity;
+  /** Why the change matters to API consumers. */
+  explanation: string;
 }
 
 export interface CompareVersionRef {
@@ -25,14 +32,23 @@ export interface CompareResult {
   base: CompareVersionRef;
   target: CompareVersionRef;
   engineVersion: string;
-  summary: {
-    total: number;
-    apiWide: number;
-    operationsAdded: number;
-    operationsRemoved: number;
-    operationsChanged: number;
-  };
+  rulesVersion: string;
+  summary: CompareSummary;
   changes: DetectedChange[];
+}
+
+export interface CompareSummary {
+  total: number;
+  apiWide: number;
+  operationsAdded: number;
+  operationsRemoved: number;
+  operationsChanged: number;
+  breaking: number;
+  potentiallyBreaking: number;
+  nonBreaking: number;
+  documentation: number;
+  maxSeverity: Severity | null;
+  bySeverity: Record<Severity, number>;
 }
 
 export function useCompare(projectId: string, base: string | null, target: string | null) {
