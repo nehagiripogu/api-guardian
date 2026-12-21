@@ -35,6 +35,7 @@ import { formatDateTime } from '@/lib/format';
 import { ClassificationBadge, SeverityBadge } from './classification';
 import { ImpactPanel } from './ImpactPanel';
 import { MigrationGuideView } from './MigrationGuideView';
+import { ReportDownloads } from './ReportDownloads';
 import { ScoreBreakdownPanel, ScoreMeter } from './ScoreCard';
 import { CLASSIFICATIONS, rank, SEVERITIES, SEVERITY_LABEL } from './classification-meta';
 
@@ -314,15 +315,20 @@ function Results({
   }, [changes, query, shown, minSeverity, forConsumer]);
   const groups = useMemo(() => groupChanges(filtered), [filtered]);
 
+  const downloads = <ReportDownloads projectId={projectId} baseId={baseId} targetId={targetId} />;
+
   if (summary.total === 0) {
     return (
-      <Card>
-        <EmptyState
-          icon={CircleCheck}
-          title="No differences"
-          description="These two versions describe exactly the same API."
-        />
-      </Card>
+      <div className="space-y-4">
+        {downloads}
+        <Card>
+          <EmptyState
+            icon={CircleCheck}
+            title="No differences"
+            description="These two versions describe exactly the same API."
+          />
+        </Card>
+      </div>
     );
   }
 
@@ -336,6 +342,7 @@ function Results({
 
   return (
     <div className="space-y-4">
+      {downloads}
       <div className="flex flex-col gap-3 md:flex-row">
         <ScoreMeter score={breakdown.score} />
         <div className="min-w-0 flex-1">

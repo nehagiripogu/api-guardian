@@ -111,6 +111,18 @@ Every release is scored against the version uploaded before it.
 
 Every breaking or potentially breaking change shows **What to do**: a concrete instruction for client developers ("Include the field "currency" in the request body in every request"). The **Migration guide** tab on a comparison collects them into a checklist grouped by endpoint (required changes, things to review, deprecations), adds suggestions for the API team on how each break could have been avoided, and can be copied or downloaded as Markdown for a pull request or wiki.
 
+## Reports
+
+Every comparison can be downloaded from the **Report** buttons on the Compare page, or from `GET /api/projects/:projectId/compare/report?base=<id>&target=<id>&format=pdf|csv|json`:
+
+| Format | Contents |
+|---|---|
+| PDF | Score and verdict, how the score was calculated, impact on consumers, every change (worst first) with what to do, and how the API team could avoid each break |
+| CSV | One row per change: classification, severity, points, endpoint, location, rule, explanation, what to do, before/after. UTF-8 with BOM for Excel; cells that a spreadsheet would run as formulas are prefixed with an apostrophe |
+| JSON | Everything above plus the migration guide, engine versions and a link back to the comparison (`reportFormat` marks the shape) |
+
+Any project member can export, and each export is written to the audit log. The PDF uses the standard PDF fonts, so characters outside Western European scripts are printed as `?`.
+
 ## Consumers and impact
 
 The **Consumers** tab records the apps and services that call an API and the endpoints each one uses, written as patterns:
@@ -195,6 +207,6 @@ Tests need MySQL running. Backend integration tests use a separate `apiguardian_
 9. ~~Migration recommendations~~
 10. ~~Dashboard and charts~~
 11. ~~GitHub integration, webhooks, CI checks~~
-12. PDF / JSON / CSV reports
+12. ~~PDF / JSON / CSV reports~~
 13. Test coverage pass
 14. Docker and deployment

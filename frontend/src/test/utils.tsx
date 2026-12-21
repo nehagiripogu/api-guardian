@@ -6,23 +6,34 @@ import { AuthProvider } from '@/auth/AuthProvider';
 import { routes } from '@/routes';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 
-type Handler = (init: RequestInit & { url: string }) => { status?: number; body?: unknown } | undefined;
+type Handler = (
+  init: RequestInit & { url: string },
+) => { status?: number; body?: unknown; headers?: Record<string, string> } | undefined;
 
 /**
  * Stubs global fetch with a table of "METHOD /api/path" handlers.
  * Unmatched requests get a 404 so tests fail loudly instead of hanging.
  */
-export function mockApi(handlers: Record<string, Handler | { status?: number; body?: unknown }>) {
+export function mockApi(
+  handlers: Record<
+    string,
+    Handler | { status?: number; body?: unknown; headers?: Record<string, string> }
+  >,
+) {
   const fetchMock = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = String(input);
     const method = (init.method ?? 'GET').toUpperCase();
     const path = url.split('?')[0]!;
     const entry = handlers[`${method} ${path}`];
     const result = typeof entry === 'function' ? entry({ ...init, url }) : entry;
-    if (!result) return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: `${method} ${path}` } }), { status: 404 });
+    if (!result)
+      return new Response(
+        JSON.stringify({ error: { code: 'NOT_FOUND', message: `${method} ${path}` } }),
+        { status: 404 },
+      );
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), {
       status: result.status ?? 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...result.headers },
     });
   });
   vi.stubGlobal('fetch', fetchMock);

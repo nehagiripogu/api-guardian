@@ -120,6 +120,25 @@ export async function apiFetchText(path: string, options: ApiOptions = {}): Prom
   return text;
 }
 
+/** Downloads a file: the body as a Blob plus the server's file name from Content-Disposition. */
+export async function apiFetchFile(
+  path: string,
+  options: ApiOptions = {},
+): Promise<{ blob: Blob; filename: string | null }> {
+  const res = await sendWithRefresh(path, {
+    ...options,
+    headers: { Accept: '*/*', ...options.headers },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw toApiError(res, text ? safeJson(text) : null);
+  }
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(
+    res.headers.get('Content-Disposition') ?? '',
+  );
+  return { blob: await res.blob(), filename: match ? decodeURIComponent(match[1]!) : null };
+}
+
 function toApiError(res: Response, data: unknown): ApiError {
   const err = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)
     ?.error;

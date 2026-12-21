@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { saveFile, safeFileName } from '@/lib/download';
-import { apiFetch, apiFetchText } from './client';
+import { apiFetch, apiFetchFile, apiFetchText } from './client';
 import { projectKeys } from './projects';
 import type { HttpMethod } from './versions';
 
@@ -195,4 +195,18 @@ export async function downloadGuideMarkdown(
     `migration-${safeFileName(guide.base)}-to-${safeFileName(guide.target)}.md`,
     'text/markdown',
   );
+}
+
+export type ReportFormat = 'pdf' | 'csv' | 'json';
+
+/** Downloads the comparison report in the given format and saves it under the server's file name. */
+export async function downloadReport(
+  projectId: string,
+  base: string,
+  target: string,
+  format: ReportFormat,
+) {
+  const qs = new URLSearchParams({ base, target, format });
+  const { blob, filename } = await apiFetchFile(`/projects/${projectId}/compare/report?${qs}`);
+  saveFile(blob, filename ?? `api-guardian-report.${format}`, blob.type);
 }

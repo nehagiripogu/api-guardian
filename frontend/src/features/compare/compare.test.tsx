@@ -463,4 +463,42 @@ describe('compare page', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(JSON.stringify(markdown)));
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
+
+  it('downloads the report as PDF, CSV or JSON under the server file name', async () => {
+    const createObjectURL = vi.fn(() => 'blob:report');
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const fetchMock = mockApi({
+      ...session,
+      'GET /api/projects/p1': { body: { project } },
+      'GET /api/projects/p1/versions': { body: { data: versions } },
+      'GET /api/projects/p1/compare': { body: result('v2', 'v3') },
+      'GET /api/projects/p1/compare/report': ({ url }) =>
+        url.includes('format=csv')
+          ? { status: 403, body: { error: { code: 'FORBIDDEN', message: 'Not allowed' } } }
+          : {
+              body: 'report',
+              headers: {
+                'Content-Disposition':
+                  'attachment; filename=api-guardian_orders_2.0.0-to-3.0.0.pdf',
+              },
+            },
+    });
+    const user = userEvent.setup();
+    renderApp('/projects/p1/compare');
+    await user.click(await screen.findByRole('button', { name: 'Download PDF report' }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    const call = fetchMock.mock.calls.find(([u]) => String(u).includes('/compare/report'))!;
+    expect(String(call[0])).toBe('/api/projects/p1/compare/report?base=v2&target=v3&format=pdf');
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe('api-guardian_orders_2.0.0-to-3.0.0.pdf');
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Download CSV report' }));
+    expect(
+      await screen.findByText('Could not download the report: Not allowed'),
+    ).toBeInTheDocument();
+    click.mockRestore();
+  });
 });
