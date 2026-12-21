@@ -1,0 +1,27 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import { config } from './lib/config';
+import { logger } from './lib/logger';
+import { errorHandler, notFoundHandler } from './middleware/error';
+import { healthRouter } from './modules/health/routes';
+
+export function createApp() {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use(helmet());
+  app.use(cors({ origin: config.corsOrigins, credentials: true }));
+  app.use(express.json({ limit: '10mb' }));
+  app.use(cookieParser());
+  if (!config.isTest) app.use(pinoHttp({ logger }));
+
+  app.use('/api/health', healthRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

@@ -1,0 +1,343 @@
+// API Guardian data model (MySQL 8).
+// If your MySQL user cannot CREATE DATABASE, add `shadowDatabaseUrl = env("SHADOW_DATABASE_URL")`
+// to the datasource below before running `prisma migrate dev`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum ProjectRole {
+  OWNER
+  MAINTAINER
+  VIEWER
+}
+
+enum SpecFormat {
+  JSON
+  YAML
+}
+
+enum VersionSource {
+  UPLOAD
+  GITHUB
+  CI
+}
+
+enum ChangeClassification {
+  BREAKING
+  POTENTIALLY_BREAKING
+  NON_BREAKING
+  DOCUMENTATION
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum DeliveryStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model User {
+  id                String    @id @default(cuid())
+  email             String    @unique @db.VarChar(191)
+  name              String    @db.VarChar(120)
+  passwordHash      String?   @db.VarChar(255)
+  role              UserRole  @default(USER)
+  isActive          Boolean   @default(true)
+  avatarUrl         String?   @db.VarChar(500)
+  githubId          String?   @unique @db.VarChar(64)
+  githubLogin       String?   @db.VarChar(100)
+  /// AES-256-GCM encrypted OAuth access token (see src/lib/crypto.ts)
+  githubAccessToken String?   @db.Text
+  lastLoginAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  refreshTokens      RefreshToken[]
+  memberships        ProjectMember[]
+  createdProjects    Project[]          @relation("ProjectCreator")
+  createdVersions    ApiVersion[]       @relation("VersionCreator")
+  createdComparisons Comparison[]       @relation("ComparisonCreator")
+  githubConnections  GithubConnection[]
+  apiKeys            ApiKey[]
+  auditLogs          AuditLog[]
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  /// SHA-256 of the opaque token; the raw token only ever lives in the httpOnly cookie
+  tokenHash String    @unique @db.VarChar(128)
+  /// Rotation family: reuse of a revoked token revokes the whole family
+  family    String    @db.VarChar(64)
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?   @db.VarChar(500)
+  ip        String?   @db.VarChar(64)
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([family])
+}
+
+model Project {
+  id          String    @id @default(cuid())
+  name        String    @db.VarChar(120)
+  slug        String    @unique @db.VarChar(140)
+  description String?   @db.Text
+  createdById String?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  createdBy        User?             @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  members          ProjectMember[]
+  versions         ApiVersion[]
+  comparisons      Comparison[]
+  consumers        Consumer[]
+  githubConnection GithubConnection?
+  webhooks         Webhook[]
+  apiKeys          ApiKey[]
+}
+
+model ProjectMember {
+  id        String      @id @default(cuid())
+  projectId String
+  userId    String
+  role      ProjectRole @default(VIEWER)
+  createdAt DateTime    @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model ApiVersion {
+  id            String        @id @default(cuid())
+  projectId     String
+  label         String        @db.VarChar(100)
+  semver        String?       @db.VarChar(50)
+  notes         String?       @db.Text
+  rawSpec       String        @db.LongText
+  /// Canonical model produced by src/engine/normalize — what the diff engine consumes
+  normalized    Json
+  format        SpecFormat
+  /// Source document version, e.g. "2.0", "3.0.3", "3.1.0"
+  specVersion   String        @db.VarChar(20)
+  title         String        @db.VarChar(255)
+  apiVersion    String?       @db.VarChar(100)
+  checksum      String        @db.VarChar(64)
+  endpointCount Int           @default(0)
+  source        VersionSource @default(UPLOAD)
+  /// Commit SHA or CI run reference when source != UPLOAD
+  sourceRef     String?       @db.VarChar(255)
+  createdById   String?
+  createdAt     DateTime      @default(now())
+
+  project             Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy           User?        @relation("VersionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  comparisonsAsBase   Comparison[] @relation("BaseVersion")
+  comparisonsAsTarget Comparison[] @relation("TargetVersion")
+
+  @@unique([projectId, label])
+  @@index([projectId, createdAt])
+}
+
+model Comparison {
+  id                       String   @id @default(cuid())
+  projectId                String
+  baseVersionId            String
+  targetVersionId          String
+  score                    Int
+  /// Per-rule deductions that explain the score
+  scoreBreakdown           Json
+  breakingCount            Int      @default(0)
+  potentiallyBreakingCount Int      @default(0)
+  nonBreakingCount         Int      @default(0)
+  documentationCount       Int      @default(0)
+  totalChanges             Int      @default(0)
+  /// Highest severity found, null when there are no changes
+  maxSeverity              Severity?
+  engineVersion            String   @db.VarChar(20)
+  createdById              String?
+  createdAt                DateTime @default(now())
+
+  project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  baseVersion   ApiVersion @relation("BaseVersion", fields: [baseVersionId], references: [id], onDelete: Cascade)
+  targetVersion ApiVersion @relation("TargetVersion", fields: [targetVersionId], references: [id], onDelete: Cascade)
+  createdBy     User?      @relation("ComparisonCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  changes       Change[]
+
+  @@unique([baseVersionId, targetVersionId])
+  @@index([projectId, createdAt])
+}
+
+model Change {
+  id             String               @id @default(cuid())
+  comparisonId   String
+  ruleId         String               @db.VarChar(64)
+  classification ChangeClassification
+  severity       Severity
+  method         String?              @db.VarChar(10)
+  path           String?              @db.VarChar(500)
+  /// JSON-pointer-like location inside the operation, e.g. "requestBody.content.application/json.schema.properties.email"
+  location       String               @db.VarChar(1000)
+  message        String               @db.Text
+  explanation    String               @db.Text
+  migration      String               @db.Text
+  before         Json?
+  after          Json?
+
+  comparison Comparison @relation(fields: [comparisonId], references: [id], onDelete: Cascade)
+
+  @@index([comparisonId, severity])
+  @@index([comparisonId, classification])
+}
+
+model Consumer {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String   @db.VarChar(120)
+  team          String?  @db.VarChar(120)
+  contactEmail  String?  @db.VarChar(191)
+  repositoryUrl String?  @db.VarChar(500)
+  description   String?  @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dependencies ConsumerDependency[]
+
+  @@unique([projectId, name])
+}
+
+model ConsumerDependency {
+  id          String   @id @default(cuid())
+  consumerId  String
+  /// HTTP method or "*" for any
+  method      String   @db.VarChar(10)
+  /// Path or glob, e.g. "/users/{id}" or "/orders/*"
+  pathPattern String   @db.VarChar(500)
+  createdAt   DateTime @default(now())
+
+  consumer Consumer @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+
+  @@index([consumerId])
+}
+
+model GithubConnection {
+  id            String    @id @default(cuid())
+  projectId     String    @unique
+  owner         String    @db.VarChar(100)
+  repo          String    @db.VarChar(100)
+  branch        String    @db.VarChar(255)
+  specPath      String    @db.VarChar(500)
+  autoImport    Boolean   @default(true)
+  /// Encrypted secret used to verify inbound GitHub push webhooks
+  webhookSecret String    @db.Text
+  githubHookId  Int?
+  lastSyncedSha String?   @db.VarChar(64)
+  lastSyncedAt  DateTime?
+  connectedById String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectedBy User?   @relation(fields: [connectedById], references: [id], onDelete: SetNull)
+}
+
+model Webhook {
+  id          String   @id @default(cuid())
+  projectId   String
+  url         String   @db.VarChar(2000)
+  description String?  @db.VarChar(255)
+  /// string[] of subscribed events, e.g. ["version.created", "comparison.completed"]
+  events      Json
+  /// Encrypted HMAC signing secret
+  secret      String   @db.Text
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project    Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+}
+
+model WebhookDelivery {
+  id             String         @id @default(cuid())
+  webhookId      String
+  event          String         @db.VarChar(64)
+  payload        Json
+  status         DeliveryStatus @default(PENDING)
+  attempts       Int            @default(0)
+  responseStatus Int?
+  responseBody   String?        @db.Text
+  error          String?        @db.Text
+  nextAttemptAt  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime       @default(now())
+
+  webhook Webhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+  @@index([status, nextAttemptAt])
+}
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  projectId   String
+  name        String    @db.VarChar(100)
+  /// First characters of the key, shown in the UI to identify it
+  prefix      String    @db.VarChar(16)
+  keyHash     String    @unique @db.VarChar(128)
+  createdById String?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+}
+
+/// Append-only. projectId is deliberately not a foreign key so history survives project deletion.
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String   @db.VarChar(100)
+  entityType String   @db.VarChar(50)
+  entityId   String?  @db.VarChar(50)
+  projectId  String?  @db.VarChar(50)
+  metadata   Json?
+  ip         String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(500)
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}
