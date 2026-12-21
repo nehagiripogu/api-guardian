@@ -1,6 +1,11 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+const optionalString = z
+  .string()
+  .optional()
+  .transform((v) => (v && v.trim() ? v.trim() : undefined));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   // API_PORT wins over PORT: dev launchers often export PORT for the frontend server.
@@ -8,7 +13,19 @@ const envSchema = z.object({
   API_PORT: z.coerce.number().int().positive().optional(),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+  ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'ENCRYPTION_KEY must be 64 hex characters (32 bytes)'),
+
+  GITHUB_CLIENT_ID: optionalString,
+  GITHUB_CLIENT_SECRET: optionalString,
+  GITHUB_CALLBACK_URL: z.string().url().default('http://localhost:4000/api/auth/github/callback'),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -17,12 +34,15 @@ if (!parsed.success) {
   throw new Error(`Invalid environment configuration:\n${issues}`);
 }
 
+const env = parsed.data;
+
 export const config = {
-  ...parsed.data,
-  PORT: parsed.data.API_PORT ?? parsed.data.PORT,
-  isProd: parsed.data.NODE_ENV === 'production',
-  isTest: parsed.data.NODE_ENV === 'test',
-  corsOrigins: parsed.data.CORS_ORIGIN.split(',').map((o) => o.trim()),
+  ...env,
+  PORT: env.API_PORT ?? env.PORT,
+  isProd: env.NODE_ENV === 'production',
+  isTest: env.NODE_ENV === 'test',
+  corsOrigins: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+  githubEnabled: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
 };
 
 export type AppConfig = typeof config;

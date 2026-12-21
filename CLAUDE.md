@@ -28,7 +28,8 @@ Frontend (`cd frontend`):
 - The C: drive on this machine is full. Run npm with the cache and temp dirs on D:, or installs fail with ENOSPC:
   `npm_config_cache='D:\.npm-cache' TEMP='D:\.tmp' TMP='D:\.tmp' npm install`
 - The backend listens on `API_PORT`, falling back to `PORT`. Dev launchers export `PORT=5173` for Vite, so keep `API_PORT=4000` in `backend/.env`.
-- No Docker or local MySQL installed; `DATABASE_URL` in `backend/.env` must point at a reachable MySQL 8. Without it the app still boots and `/api/health` reports `db: "down"` with 503.
+- MySQL 8.0 runs locally as the Windows service `MySQL80` (no Docker). `DATABASE_URL` in `backend/.env` holds the user's own credentials — never print it. If MySQL is down the app still boots and `/api/health` reports `db: "down"` with 503.
+- Prisma `generate` fails with EPERM on Windows while the dev server holds the query-engine DLL: stop the dev server first.
 
 ## Architecture
 
@@ -36,16 +37,27 @@ Backend (`backend/src`):
 - `app.ts` builds the Express app (`createApp()`, used directly by Supertest); `server.ts` only listens.
 - `lib/config.ts` validates env with Zod at import time — add new env vars there, not via raw `process.env`.
 - Errors: throw `AppError` (`lib/errors.ts`) from anywhere; `middleware/error.ts` turns it (and `ZodError`) into `{ error: { code, message, details } }`. Express 5 forwards async rejections automatically — no try/catch wrappers.
+- Auth: short-lived JWT access token (Bearer, kept in frontend memory) + opaque refresh token in an httpOnly cookie scoped to `/api/auth` (only its SHA-256 is stored). Refresh rotates the token; presenting an already-rotated token revokes the whole family (`modules/auth/tokens.ts`). The first registered user becomes ADMIN.
+- Authorization lives in `middleware/auth.ts`: `requireAuth` (re-checks `isActive` every request), `requireRole('ADMIN')` for platform roles, `requireProjectRole(min)` for project routes (OWNER > MAINTAINER > VIEWER; platform ADMIN acts as OWNER; non-members get 404, not 403).
+- Audit: call `recordAudit(req, {...})` from `modules/audit/service.ts` for security-relevant actions; it never throws. Action names are dotted namespaces (`auth.login`, `user.updated`); unauthenticated events have `actorId: null`.
+- Projects (`modules/projects/`): creator becomes OWNER; slugs are global, generated once and never change on rename. OWNER manages members, archive/restore and delete (delete requires `{ confirm: <exact name> }`); MAINTAINER edits details (and, from Phase 4, versions); VIEWER reads. Archived projects are read-only: call `assertProjectWritable(projectId)` before any write to project data. `assertKeepsAnOwner` prevents removing/demoting the last owner. Member routes are a `mergeParams` sub-router at `/api/projects/:projectId/members`.
+- GitHub sign-in is enabled only when `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` are set; `GET /api/auth/providers` tells the frontend whether to show the button.
 - Feature code lives in `modules/<feature>/` (routes, controller, service, zod schema) mounted under `/api/<feature>` in `app.ts`.
 - `engine/` is the comparison engine: pure functions, no Prisma/Express imports, because the CI CLI (`src/cli`) reuses it. Pipeline: normalize spec → diff → rule table (classification, severity, explanation, migration) → score with stored breakdown.
 - `prisma/schema.prisma` holds the full data model. MySQL constraints: indexed/unique strings need `@db.VarChar(n)` (≤191 for utf8mb4 unique), raw specs are `@db.LongText`. Secrets (GitHub tokens, webhook secrets) are stored encrypted; refresh tokens and API keys stored only as hashes. `AuditLog.projectId` intentionally has no FK.
 
 Frontend (`frontend/src`):
-- `@/` aliases `src/`. `api/client.ts` `apiFetch` always calls relative `/api/...` with cookies and throws `ApiError` mirroring the backend error shape; per-feature TanStack Query hooks live in `api/`.
+- `@/` aliases `src/`. `api/client.ts` `apiFetch` calls relative `/api/...`, attaches the in-memory access token, on a 401 refreshes once and retries, and throws `ApiError` (with `fieldErrors`) mirroring the backend error shape. `refreshSession()` de-duplicates concurrent refreshes — required, because a second parallel refresh would trip reuse detection and log the user out (React StrictMode mounts effects twice). Per-feature TanStack Query hooks live in `api/`.
+- Session state: `auth/AuthProvider.tsx` + `useAuth()` from `auth/auth-context.ts`. Route guards in `auth/guards.tsx` (`RequireAuth`, `RequireAdmin`, `RedirectIfAuthenticated`).
+- There is no tailwind-merge: passing a class that conflicts with a component's built-in one (e.g. `p-0` vs `px-5`, `w-28` vs `w-full`) does not reliably override it. That is why `Select` has no default width; use a plain element instead of fighting a primitive's padding.
+- Project pages are nested under `features/projects/ProjectLayout.tsx`, which loads the project once and passes it down via outlet context — read it with `useProjectContext()` (`project-context.ts`). Gate UI actions with `canAct(project.role, 'MAINTAINER')` from `api/projects.ts` (mirrors the backend ranking). New project tabs go in the layout's `tabs` list and as child routes in `routes.tsx`.
+- `components/ui/Modal.tsx` is the dialog primitive (portal, Escape/backdrop close, focus management).
 - Pages go in `features/<feature>/`, shared primitives in `components/ui/`, routes in `routes.tsx`, sidebar items in `layouts/AppLayout.tsx` (`NAV`).
 - Dark mode is Tailwind `class` strategy: `theme/ThemeProvider.tsx` toggles `.dark` on `<html>` and persists to `localStorage['apiguardian.theme']`; an inline script in `index.html` applies it before first paint. Hooks/constants live in `theme/theme-context.ts` (keeps react-refresh lint rule happy).
 
 ## Testing notes
 
 - Backend tests use `tests/setup.ts` (sets `NODE_ENV=test`, silences logging). When mocking Prisma calls that should reject, use a plain function, not `vi.fn().mockRejectedValue` — vitest 3 reports the spy's rejected result as a test failure.
-- Integration tests that hit a real DB use a separate `apiguardian_test` database.
+- Integration tests run against a real MySQL database `apiguardian_test` (derived from `backend/.env`'s `DATABASE_URL`, or `TEST_DATABASE_URL`). `tests/global-setup.ts` runs `prisma migrate deploy` on it; call `resetDb()` from `tests/helpers/db.ts` in `beforeEach`. Files run serially (`fileParallelism: false`). MySQL must be running for `npm test`.
+- `tests/helpers/test-env.ts` supplies test secrets and fake GitHub OAuth credentials; GitHub HTTP calls are faked with `vi.stubGlobal('fetch', ...)`.
+- Frontend: `src/test/utils.tsx` has `renderApp(path)` (real routes + providers in a memory router) and `mockApi({'POST /api/auth/login': {...}})` to stub fetch.

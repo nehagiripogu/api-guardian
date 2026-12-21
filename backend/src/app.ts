@@ -6,7 +6,11 @@ import { pinoHttp } from 'pino-http';
 import { config } from './lib/config';
 import { logger } from './lib/logger';
 import { errorHandler, notFoundHandler } from './middleware/error';
+import { auditRouter } from './modules/audit/routes';
+import { authRouter } from './modules/auth/routes';
 import { healthRouter } from './modules/health/routes';
+import { projectsRouter } from './modules/projects/routes';
+import { usersRouter } from './modules/users/routes';
 
 export function createApp() {
   const app = express();
@@ -20,6 +24,10 @@ export function createApp() {
   if (!config.isTest) app.use(pinoHttp({ logger }));
 
   app.use('/api/health', healthRouter);
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', usersRouter);
+  app.use('/api/audit-logs', auditRouter);
+  app.use('/api/projects', projectsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
