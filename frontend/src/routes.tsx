@@ -6,6 +6,7 @@ import { AuthCallbackPage } from '@/features/auth/AuthCallbackPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { RegisterPage } from '@/features/auth/RegisterPage';
 import { ComparePage } from '@/features/compare/ComparePage';
+import { ChangesPage } from '@/features/changes/ChangesPage';
 import { ConsumersPage } from '@/features/consumers/ConsumersPage';
 import { HomePage } from '@/features/home/HomePage';
 import { ProjectLayout } from '@/features/projects/ProjectLayout';
@@ -46,6 +47,15 @@ export const routes: RouteObject[] = [
               { path: 'versions/new', element: <UploadVersionPage /> },
               { path: 'versions/:versionId', element: <VersionDetailPage /> },
               { path: 'compare', element: <ComparePage /> },
+              { path: 'changes', element: <ChangesPage /> },
+              {
+                path: 'integrations',
+                // Loaded on demand: only maintainers set integrations up, so it stays out of the main bundle.
+                lazy: () =>
+                  import('@/features/integrations/IntegrationsPage').then((m) => ({
+                    Component: m.IntegrationsPage,
+                  })),
+              },
               { path: 'consumers', element: <ConsumersPage /> },
               { path: 'members', element: <ProjectMembersPage /> },
               { path: 'settings', element: <ProjectSettingsPage /> },

@@ -8,6 +8,7 @@ import { logger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
 import { requireAuth } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
+import { finishConnectOAuth, isConnectState } from '../github/service';
 import { exchangeCodeForToken, fetchGithubProfile, githubAuthorizeUrl, OAUTH_STATE_COOKIE } from './github';
 import { changePasswordSchema, loginSchema, registerSchema, updateProfileSchema } from './schemas';
 import {
@@ -173,6 +174,8 @@ authRouter.get('/github', (_req, res) => {
 
 authRouter.get('/github/callback', async (req, res) => {
   requireGithub();
+  // The same registered callback also finishes connecting a project to a repository.
+  if (isConnectState(req.query.state)) return finishConnectOAuth(req, res);
   const { code, state, error } = req.query as Record<string, string | undefined>;
   const expectedState: string | undefined = req.cookies?.[OAUTH_STATE_COOKIE];
   res.clearCookie(OAUTH_STATE_COOKIE, oauthStateCookieOptions());

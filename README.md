@@ -4,7 +4,7 @@
 
 Upload OpenAPI/Swagger specifications, keep every version, compare any two, and find out exactly what breaks, how badly, and which consumer applications are affected.
 
-> Status: under active development, built phase by phase. Phases 1–9 (setup, authentication and access control, project management, spec upload and versions, comparison engine, breaking-change classification, compatibility scoring, consumer impact analysis, migration recommendations) are complete.
+> Status: under active development, built phase by phase. Phases 1–9 (setup, authentication and access control, project management, spec upload and versions, comparison engine, breaking-change classification, compatibility scoring, consumer impact analysis, migration recommendations, dashboard and charts) are complete.
 
 ## Tech stack
 
@@ -20,6 +20,7 @@ Upload OpenAPI/Swagger specifications, keep every version, compare any two, and 
 ```
 backend/    Express API, Prisma schema, comparison engine, CLI
 frontend/   React single-page app
+action/     GitHub Action that runs the CLI in CI
 ```
 
 ## Getting started
@@ -98,6 +99,14 @@ So removing an endpoint without deprecating it first (breaking, critical) gives 
 
 Every upload is scored against the previous version automatically. The Versions list shows that score for each version, and the project overview shows the latest one.
 
+## Dashboard
+
+- **Overview** (home): totals across your projects, each project's latest release with its score, how many projects shipped a breaking latest release, and recent uploads.
+- **Project overview**: latest and average score, how many releases broke compatibility, a score-by-release line chart, a stacked chart of changes by release, the release history table and changes by severity.
+- **Changes** tab: every change across the project's history, newest release first, filterable by classification, severity, release and text. Filters are kept in the URL, so a filtered view can be shared.
+
+Every release is scored against the version uploaded before it.
+
 ## Migration guide
 
 Every breaking or potentially breaking change shows **What to do**: a concrete instruction for client developers ("Include the field "currency" in the request body in every request"). The **Migration guide** tab on a comparison collects them into a checklist grouped by endpoint (required changes, things to review, deprecations), adds suggestions for the API team on how each break could have been avoided, and can be copied or downloaded as Markdown for a pull request or wiki.
@@ -113,6 +122,51 @@ The **Consumers** tab records the apps and services that call an API and the end
 | `* /orders/**` | every method on `/orders` and everything below it |
 
 Patterns that match nothing in the latest version are flagged. Every comparison then shows **Impact on consumers**: who is affected, how badly (worst classification and severity), on which endpoints, and a filter to see only the changes that reach one consumer. API-wide changes, such as a removed server or security scheme, reach every consumer. Non-breaking and documentation changes never count.
+
+## Integrations
+
+The **Integrations** tab of a project (managed by maintainers) connects it to the outside world.
+
+### GitHub repository
+
+Connect a repository, branch and spec file path (`docs/openapi.yaml`). **Import now** fetches the file at the branch head and stores it as a new version (source GitHub, labelled with the spec's `info.version`, or `version+<short sha>` when that label is taken); identical content is reported as unchanged. Public repositories need no token. For private ones either paste a fine-grained personal access token with read access to contents, or, when GitHub sign-in is configured, click **Authorize with GitHub** (OAuth, `repo` scope, same callback URL as sign-in). Tokens are stored encrypted and never returned.
+
+With **Import automatically on push**, add a webhook in the repository settings: the payload URL and secret are shown on the tab, content type `application/json`, push events only. Pushes to the connected branch that touch the spec file create a version. GitHub must be able to reach `PUBLIC_API_URL`, so for local development use a tunnel or the Import button.
+
+### Outgoing webhooks
+
+Endpoints receive `version.created` and `comparison.breaking` events as JSON. Each request carries `X-ApiGuardian-Event`, `X-ApiGuardian-Delivery`, `X-ApiGuardian-Timestamp` and `X-ApiGuardian-Signature: sha256=<HMAC-SHA256 of "timestamp.body" with the webhook secret>`. Verify it like this:
+
+```js
+const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+```
+
+Failed deliveries (network errors or non-2xx) are retried after 1, 5, 30 and 120 minutes, then marked failed. The delivery log shows every attempt and can redeliver or send a test ping. In production, URLs that resolve to private or loopback addresses are refused (`WEBHOOK_ALLOW_PRIVATE_URLS`).
+
+### CI check, CLI and GitHub Action
+
+Create a **CI API key** on the tab (shown once, stored as a hash). The CLI compares a spec with the project's latest version (or `--base <label>`) and exits 1 when the change reaches `--fail-on` (`breaking` by default, or `potentially-breaking` / `none`); `--upload` stores the spec as a new version:
+
+```bash
+cd backend
+API_GUARDIAN_API_KEY=agk_... npm run cli -- check ../docs/openapi.yaml --server http://localhost:4000 --format markdown
+npm run cli -- diff old.yaml new.yaml          # two local files, no server needed
+```
+
+The GitHub Action in `action/` wraps the CLI: it writes the report to the job summary, keeps one up-to-date comment on the pull request and fails the job on breaking changes.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: <owner>/<this-repo>/action@main
+  with:
+    spec: docs/openapi.yaml
+    server-url: https://api-guardian.example.com
+    api-key: ${{ secrets.API_GUARDIAN_API_KEY }}
+    upload: ${{ github.event_name == 'push' }}   # store versions from main
+    fail-on: breaking
+```
+
+Without a server, pass `base-spec` (for example the file checked out from the target branch) to compare two files in the runner.
 
 ## Testing
 
@@ -139,8 +193,8 @@ Tests need MySQL running. Backend integration tests use a separate `apiguardian_
 7. ~~Compatibility scoring~~
 8. ~~Consumer tracking and impact analysis~~
 9. ~~Migration recommendations~~
-10. Dashboard and charts
-11. GitHub integration, webhooks, CI checks
+10. ~~Dashboard and charts~~
+11. ~~GitHub integration, webhooks, CI checks~~
 12. PDF / JSON / CSV reports
 13. Test coverage pass
 14. Docker and deployment

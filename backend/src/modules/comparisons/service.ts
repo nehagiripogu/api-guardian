@@ -38,7 +38,7 @@ export interface ComparisonResult {
 }
 
 /** Counts of endpoints added/removed/changed plus classification counts. */
-function summarize(changes: ClassifiedChange[]) {
+export function summarize(changes: ClassifiedChange[]) {
   const touched = new Set<string>();
   let added = 0;
   let removed = 0;
@@ -152,7 +152,11 @@ function fromRow(row: {
   return change;
 }
 
-const isCurrent = (c: { engineVersion: string; rulesVersion: string; scoreVersion: string }) =>
+export const isCurrent = (c: {
+  engineVersion: string;
+  rulesVersion: string;
+  scoreVersion: string;
+}) =>
   c.engineVersion === ENGINE_VERSION &&
   c.rulesVersion === RULES_VERSION &&
   c.scoreVersion === SCORE_VERSION;
@@ -255,7 +259,7 @@ export async function compareVersions(
 }
 
 /** Versions of a project, newest first (ties broken by id so the order is stable). */
-async function orderedVersionIds(projectId: string) {
+export async function orderedVersionIds(projectId: string) {
   const rows = await prisma.apiVersion.findMany({
     where: { projectId },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -278,11 +282,12 @@ export async function compareWithPrevious(
     const ids = await orderedVersionIds(projectId);
     const previous = ids[ids.indexOf(versionId) + 1];
     if (ids.includes(versionId) && previous) {
-      await compareVersions(projectId, previous, versionId, { store: true, userId });
+      return await compareVersions(projectId, previous, versionId, { store: true, userId });
     }
   } catch (err) {
     logger.warn({ err, projectId, versionId }, 'Could not store comparison with previous version');
   }
+  return null;
 }
 
 /** Version ids around `versionId` in upload order, read before it is deleted. */

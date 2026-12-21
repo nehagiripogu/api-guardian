@@ -1,0 +1,136 @@
+name: API Guardian check
+description: >-
+  Compares an OpenAPI/Swagger spec with its previous version, comments the result on the pull
+  request and fails the build on breaking changes.
+author: API Guardian
+
+inputs:
+  spec:
+    description: Path to the OpenAPI/Swagger file (JSON or YAML) to check.
+    required: true
+  server-url:
+    description: >-
+      API Guardian server URL. With api-key, the spec is compared with the project's versions on the
+      server (and consumer impact is included).
+    required: false
+  api-key:
+    description: Project API key (store it as a secret). Required with server-url.
+    required: false
+  base-spec:
+    description: >-
+      Path to a local base spec to compare with instead of a server, e.g. the file from the target
+      branch. Used when server-url is not set.
+    required: false
+  base-label:
+    description: Version on the server to compare with (default the latest).
+    required: false
+  upload:
+    description: Store the spec as a new version on the server (e.g. on pushes to main).
+    required: false
+    default: 'false'
+  label:
+    description: Label for the uploaded version (default the spec's info.version).
+    required: false
+  fail-on:
+    description: When to fail the step - breaking, potentially-breaking or none.
+    required: false
+    default: breaking
+  comment:
+    description: Post or update a comment with the report on pull requests.
+    required: false
+    default: 'true'
+  github-token:
+    description: Token used to comment on the pull request.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  verdict:
+    description: BREAKING, POTENTIALLY_BREAKING, COMPATIBLE or NO_BASELINE.
+    value: ${{ steps.check.outputs.verdict }}
+  score:
+    description: Compatibility score from 0 to 100 (empty when there is no baseline).
+    value: ${{ steps.check.outputs.score }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - name: Install API Guardian CLI
+      shell: bash
+      # --ignore-scripts: the CLI only needs the comparison engine, not the database client.
+      run: npm ci --prefix "$GITHUB_ACTION_PATH/../backend" --ignore-scripts --no-audit --no-fund
+
+    - name: Check the spec
+      id: check
+      shell: bash
+      env:
+        SPEC: ${{ inputs.spec }}
+        BASE_SPEC: ${{ inputs.base-spec }}
+        BASE_LABEL: ${{ inputs.base-label }}
+        UPLOAD: ${{ inputs.upload }}
+        LABEL: ${{ inputs.label }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        API_GUARDIAN_SERVER: ${{ inputs.server-url }}
+        API_GUARDIAN_API_KEY: ${{ inputs.api-key }}
+        REF: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        CLI=("$GITHUB_ACTION_PATH/../backend/node_modules/.bin/tsx" "$GITHUB_ACTION_PATH/../backend/src/cli/index.ts")
+        REPORT="$RUNNER_TEMP/api-guardian-report.md"
+        RESULT="$RUNNER_TEMP/api-guardian-result.json"
+        if [ -n "$API_GUARDIAN_SERVER" ]; then
+          ARGS=(check "$SPEC" --ref "$REF")
+          [ -n "$BASE_LABEL" ] && ARGS+=(--base "$BASE_LABEL")
+          [ "$UPLOAD" = "true" ] && ARGS+=(--upload)
+          [ -n "$LABEL" ] && ARGS+=(--label "$LABEL")
+        elif [ -n "$BASE_SPEC" ]; then
+          ARGS=(diff "$BASE_SPEC" "$SPEC")
+        else
+          echo "::error::Set server-url and api-key, or base-spec"
+          exit 2
+        fi
+        set +e
+        "${CLI[@]}" "${ARGS[@]}" --fail-on "$FAIL_ON" --format json --output "$REPORT" > "$RESULT"
+        CODE=$?
+        set -e
+        if [ "$CODE" -eq 2 ]; then cat "$RESULT"; exit 2; fi
+        echo "verdict=$(jq -r '.verdict' "$RESULT")" >> "$GITHUB_OUTPUT"
+        echo "score=$(jq -r '.score // empty' "$RESULT")" >> "$GITHUB_OUTPUT"
+        echo "exit-code=$CODE" >> "$GITHUB_OUTPUT"
+        echo "report=$REPORT" >> "$GITHUB_OUTPUT"
+        cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment on the pull request
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      uses: actions/github-script@v7
+      env:
+        REPORT: ${{ steps.check.outputs.report }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const body = fs.readFileSync(process.env.REPORT, 'utf8');
+          const marker = '<!-- api-guardian-report -->';
+          const { owner, repo } = context.repo;
+          const issue_number = context.payload.pull_request.number;
+          const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+          const mine = comments.find((c) => c.body && c.body.includes(marker));
+          if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+          else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+    - name: Fail on breaking changes
+      if: ${{ steps.check.outputs.exit-code != '0' }}
+      shell: bash
+      env:
+        VERDICT: ${{ steps.check.outputs.verdict }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        echo "::error::API Guardian: $VERDICT changes (fail-on: $FAIL_ON)"
+        exit 1
+
+branding:
+  icon: shield
+  color: blue

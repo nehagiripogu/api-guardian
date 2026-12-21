@@ -165,25 +165,25 @@ model ApiVersion {
 }
 
 model Comparison {
-  id                       String   @id @default(cuid())
+  id                       String    @id @default(cuid())
   projectId                String
   baseVersionId            String
   targetVersionId          String
   score                    Int
   /// Per-rule deductions that explain the score
   scoreBreakdown           Json
-  breakingCount            Int      @default(0)
-  potentiallyBreakingCount Int      @default(0)
-  nonBreakingCount         Int      @default(0)
-  documentationCount       Int      @default(0)
-  totalChanges             Int      @default(0)
+  breakingCount            Int       @default(0)
+  potentiallyBreakingCount Int       @default(0)
+  nonBreakingCount         Int       @default(0)
+  documentationCount       Int       @default(0)
+  totalChanges             Int       @default(0)
   /// Highest severity found, null when there are no changes
   maxSeverity              Severity?
-  engineVersion            String   @db.VarChar(20)
-  rulesVersion             String   @db.VarChar(20)
-  scoreVersion             String   @db.VarChar(20)
+  engineVersion            String    @db.VarChar(20)
+  rulesVersion             String    @db.VarChar(20)
+  scoreVersion             String    @db.VarChar(20)
   createdById              String?
-  createdAt                DateTime @default(now())
+  createdAt                DateTime  @default(now())
 
   project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
   baseVersion   ApiVersion @relation("BaseVersion", fields: [baseVersionId], references: [id], onDelete: Cascade)
@@ -266,6 +266,10 @@ model GithubConnection {
   /// Encrypted secret used to verify inbound GitHub push webhooks
   webhookSecret String    @db.Text
   githubHookId  Int?
+  /// Encrypted GitHub token for private repositories (OAuth or a pasted personal access token); null for public repos
+  accessToken   String?   @db.Text
+  /// How accessToken was obtained: OAUTH or PAT
+  tokenKind     String?   @db.VarChar(10)
   lastSyncedSha String?   @db.VarChar(64)
   lastSyncedAt  DateTime?
   connectedById String?

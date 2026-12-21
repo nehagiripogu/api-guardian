@@ -26,6 +26,12 @@ const envSchema = z.object({
   GITHUB_CLIENT_ID: optionalString,
   GITHUB_CLIENT_SECRET: optionalString,
   GITHUB_CALLBACK_URL: z.string().url().default('http://localhost:4000/api/auth/github/callback'),
+  /** GitHub REST API base; only changed for GitHub Enterprise or tests. */
+  GITHUB_API_URL: z.string().url().default('https://api.github.com'),
+  /** Public base URL of this API, used for the GitHub push webhook URL shown to users. */
+  PUBLIC_API_URL: z.string().url().default('http://localhost:4000'),
+  /** Let outgoing webhooks reach private/loopback addresses. Defaults to on outside production. */
+  WEBHOOK_ALLOW_PRIVATE_URLS: z.enum(['true', 'false']).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -43,6 +49,11 @@ export const config = {
   isTest: env.NODE_ENV === 'test',
   corsOrigins: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
   githubEnabled: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
+  webhookAllowPrivateUrls:
+    env.WEBHOOK_ALLOW_PRIVATE_URLS === undefined
+      ? env.NODE_ENV !== 'production'
+      : env.WEBHOOK_ALLOW_PRIVATE_URLS === 'true',
+  publicApiUrl: env.PUBLIC_API_URL.replace(/\/$/, ''),
 };
 
 export type AppConfig = typeof config;

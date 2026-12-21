@@ -4,6 +4,7 @@ import { useComparisons } from '@/api/compare';
 import { ROLE_HELP } from '@/api/projects';
 import { Card, CardBody, CardHeader } from '@/components/ui/Card';
 import { scoreBand } from '@/features/compare/classification-meta';
+import { ProjectInsights } from '@/features/dashboard/ProjectInsights';
 import { formatDateTime } from '@/lib/format';
 import { useProjectContext } from './project-context';
 import { RoleBadge } from './RoleBadge';
@@ -115,6 +116,8 @@ export function ProjectOverviewPage() {
           </CardBody>
         </Card>
       </div>
+
+      <ProjectInsights projectId={project.id} />
     </div>
   );
 }

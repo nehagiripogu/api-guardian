@@ -5,10 +5,10 @@ import { prisma } from '../../lib/prisma';
 import { requireProjectRole } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
 import { compareWithPrevious, neighbours } from '../comparisons/service';
+import { ingestVersion } from './ingest';
 import { assertProjectWritable } from '../projects/service';
 import { createVersionSchema, specContentSchema, updateVersionSchema } from './schemas';
 import {
-  createVersion,
   downloadName,
   findDuplicate,
   getVersion,
@@ -62,29 +62,13 @@ versionsRouter.post('/', requireProjectRole('MAINTAINER'), async (req, res) => {
   const { projectId } = ids(req.params);
   const input = createVersionSchema.parse(req.body);
   await assertProjectWritable(projectId);
-  const spec = await loadOrReject(input.content);
-
-  const duplicate = await findDuplicate(projectId, spec.checksum);
-  if (duplicate) {
-    throw new AppError(
-      409,
-      'DUPLICATE_SPEC',
-      `This spec is identical to version "${duplicate.label}"`,
-      { versionId: duplicate.id },
-    );
-  }
-  const label = input.label ?? (await suggestLabel(projectId, spec.apiVersion));
-  if (await labelTaken(projectId, label)) {
-    throw new AppError(409, 'LABEL_TAKEN', `A version labelled "${label}" already exists`);
-  }
-
-  const version = await createVersion({
+  const { version, spec } = await ingestVersion({
     projectId,
     userId: req.user!.id,
     content: input.content,
-    spec,
-    label,
+    label: input.label,
     notes: input.notes,
+    source: 'UPLOAD',
   });
   await recordAudit(req, {
     action: 'version.uploaded',
@@ -92,14 +76,12 @@ versionsRouter.post('/', requireProjectRole('MAINTAINER'), async (req, res) => {
     entityId: version.id,
     projectId,
     metadata: {
-      label,
+      label: version.label,
       title: spec.title,
       specVersion: spec.specVersion,
       endpoints: version.endpointCount,
     },
   });
-  // Score the upload against the previous version straight away, so history and dashboards have it.
-  await compareWithPrevious(projectId, version.id, req.user!.id);
   res.status(201).json({ version, warnings: spec.warnings });
 });
 

@@ -1,4 +1,4 @@
-import { Prisma, type ApiVersion } from '@prisma/client';
+import { Prisma, type ApiVersion, type VersionSource } from '@prisma/client';
 import { SpecError } from '../../engine/errors';
 import { loadSpec, type LoadedSpec } from '../../engine/normalize';
 import type { NormalizedSpec } from '../../engine/types';
@@ -70,11 +70,13 @@ export async function suggestLabel(projectId: string, apiVersion: string): Promi
 
 export async function createVersion(opts: {
   projectId: string;
-  userId: string;
+  userId: string | null;
   content: string;
   spec: LoadedSpec;
   label: string;
   notes: string | null;
+  source?: VersionSource;
+  sourceRef?: string | null;
 }) {
   const { spec } = opts;
   try {
@@ -94,6 +96,8 @@ export async function createVersion(opts: {
           checksum: spec.checksum,
           endpointCount: Object.keys(spec.normalized.operations).length,
           createdById: opts.userId,
+          source: opts.source ?? 'UPLOAD',
+          sourceRef: opts.sourceRef ?? null,
         },
         select: versionSelect,
       }),

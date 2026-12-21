@@ -3,10 +3,14 @@ import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import { requireAuth, requireProjectRole } from '../../middleware/auth';
 import { recordAudit } from '../audit/service';
+import { apiKeysRouter } from '../apikeys/routes';
 import { compareRouter } from '../compare/routes';
 import { comparisonsRouter } from '../comparisons/routes';
 import { consumersRouter } from '../consumers/routes';
+import { projectChangesRouter, projectDashboardRouter } from '../dashboard/routes';
+import { projectGithubRouter } from '../github/routes';
 import { versionsRouter } from '../versions/routes';
+import { webhooksRouter } from '../webhooks/routes';
 import { membersRouter } from './members.routes';
 import {
   deleteProjectSchema,
@@ -125,3 +129,8 @@ projectsRouter.use('/:projectId/versions', versionsRouter);
 projectsRouter.use('/:projectId/compare', compareRouter);
 projectsRouter.use('/:projectId/comparisons', comparisonsRouter);
 projectsRouter.use('/:projectId/consumers', consumersRouter);
+projectsRouter.use('/:projectId/dashboard', projectDashboardRouter);
+projectsRouter.use('/:projectId/changes', projectChangesRouter);
+projectsRouter.use('/:projectId/webhooks', webhooksRouter);
+projectsRouter.use('/:projectId/api-keys', apiKeysRouter);
+projectsRouter.use('/:projectId/github', projectGithubRouter);
