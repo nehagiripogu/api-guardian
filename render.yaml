@@ -1,0 +1,19 @@
+# Render Blueprint: one free Docker web service (website + API). The MySQL 8 database is external
+# (for example Aiven's free plan). On first deploy Render asks for the values marked `sync: false`.
+# The public URL comes from RENDER_EXTERNAL_URL automatically (see APP_URL in backend/src/lib/config.ts).
+services:
+  - type: web
+    name: api-guardian
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      # mysql://USER:PASSWORD@HOST:PORT/DATABASE?sslaccept=strict&sslcert=/etc/secrets/db-ca.pem
+      - key: DATABASE_URL
+        sync: false
+      # 64 hex characters: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        generateValue: true

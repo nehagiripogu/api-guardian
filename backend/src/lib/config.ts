@@ -38,7 +38,24 @@ const envSchema = z.object({
   FRONTEND_DIST_DIR: optionalString,
 });
 
-const parsed = envSchema.safeParse(process.env);
+/**
+ * APP_URL: the public address of a single-service deployment (site and API on one origin). It fills in
+ * FRONTEND_URL, CORS_ORIGIN, PUBLIC_API_URL and GITHUB_CALLBACK_URL when those are not set. On Render it
+ * defaults to RENDER_EXTERNAL_URL, which the platform provides.
+ */
+export function withAppUrlDefaults(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const appUrl = (source.APP_URL || source.RENDER_EXTERNAL_URL || '').trim().replace(/\/$/, '');
+  if (!appUrl) return source;
+  return {
+    FRONTEND_URL: appUrl,
+    CORS_ORIGIN: appUrl,
+    PUBLIC_API_URL: appUrl,
+    GITHUB_CALLBACK_URL: `${appUrl}/api/auth/github/callback`,
+    ...Object.fromEntries(Object.entries(source).filter(([, v]) => v !== undefined && v !== '')),
+  };
+}
+
+const parsed = envSchema.safeParse(withAppUrlDefaults(process.env));
 if (!parsed.success) {
   const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
   throw new Error(`Invalid environment configuration:\n${issues}`);

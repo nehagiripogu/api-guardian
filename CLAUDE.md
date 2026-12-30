@@ -77,6 +77,7 @@ Frontend (`frontend/src`):
 ## Deployment
 
 - Root `Dockerfile`: builds frontend and backend, runtime image has production deps only (the `prisma` CLI is a runtime dependency for `migrate deploy` in the start command) and `FRONTEND_DIST_DIR=/app/public`. It listens on `PORT`; do not set `API_PORT` in the image or platforms' `PORT` is ignored. `docker-compose.yml` = MySQL 8 + app on :8080, settings from root `.env` (template `.env.example`).
+- `APP_URL` (default `RENDER_EXTERNAL_URL`) fills FRONTEND_URL/CORS_ORIGIN/PUBLIC_API_URL/GITHUB_CALLBACK_URL when unset (`withAppUrlDefaults` in `lib/config.ts`). `render.yaml` = free Docker web service; the database is external (Aiven MySQL, TLS via a Render secret file referenced by `sslcert=` in `DATABASE_URL`).
 - Docker is not installed on this machine: `npm run test:e2e:prod` (compiled backend, NODE_ENV=production, serving `frontend/dist` on :4100) is the local stand-in; the CI `docker` job builds the image and smoke-tests the Compose stack.
 - Libraries: zod 4 and React Router 7 (upgraded for security advisories). The remaining `npm audit` findings are in the Prisma 6 CLI's config loader (`effect`, `deepmerge-ts`); fixing them needs Prisma 7+, a larger migration (driver adapters).
 
