@@ -7,7 +7,7 @@
 
 */
 -- AlterTable
-ALTER TABLE `change` ADD COLUMN `details` JSON NULL,
+ALTER TABLE `Change` ADD COLUMN `details` JSON NULL,
     ADD COLUMN `operationKey` TEXT NULL,
     ADD COLUMN `position` INTEGER NOT NULL,
     MODIFY `path` TEXT NULL,
@@ -15,7 +15,7 @@ ALTER TABLE `change` ADD COLUMN `details` JSON NULL,
     MODIFY `migration` TEXT NULL;
 
 -- AlterTable
-ALTER TABLE `comparison` ADD COLUMN `rulesVersion` VARCHAR(20) NOT NULL,
+ALTER TABLE `Comparison` ADD COLUMN `rulesVersion` VARCHAR(20) NOT NULL,
     ADD COLUMN `scoreVersion` VARCHAR(20) NOT NULL;
 
 -- CreateIndex
