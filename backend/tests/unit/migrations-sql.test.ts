@@ -13,7 +13,7 @@ function modelTables(): Set<string> {
   const schema = readFileSync(join(prismaDir, 'schema.prisma'), 'utf8');
   const tables = new Set<string>();
   for (const block of schema.matchAll(/^model (\w+) \{([\s\S]*?)^\}/gm)) {
-    tables.add(/@@map\("([^"]+)"\)/.exec(block[2])?.[1] ?? block[1]);
+    tables.add(/@@map\("([^"]+)"\)/.exec(block[2] ?? '')?.[1] ?? block[1] ?? '');
   }
   return tables;
 }
@@ -33,7 +33,7 @@ describe('migration SQL', () => {
     const sql = readFileSync(join(prismaDir, 'migrations', name, 'migration.sql'), 'utf8');
     const named = [
       ...sql.matchAll(/(?:CREATE TABLE|ALTER TABLE|DROP TABLE|REFERENCES|ON)\s+`(\w+)`/g),
-    ].map((m) => m[1]);
+    ].map((m) => m[1] ?? '');
     const wrong = named.filter((t) => !tables.has(t));
     expect(wrong).toEqual([]);
   });
