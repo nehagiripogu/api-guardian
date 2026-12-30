@@ -245,6 +245,7 @@ function Chip({
       )}
     >
       {children}
+      {/* Keeps the accessible name "Breaking 3", not "Breaking3"; flex layout ignores the space. */}{' '}
       <span className="tabular-nums text-xs text-slate-500 dark:text-slate-400">{count}</span>
     </button>
   );

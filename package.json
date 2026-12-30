@@ -9,6 +9,9 @@
     "typecheck": "npm --prefix backend run typecheck && npm --prefix frontend run typecheck",
     "lint": "npm --prefix backend run lint && npm --prefix frontend run lint",
     "test": "npm --prefix backend test && npm --prefix frontend test",
+    "test:coverage": "npm --prefix backend run test:coverage && npm --prefix frontend run test:coverage",
+    "test:e2e": "npm --prefix frontend run test:e2e",
+    "test:e2e:prod": "npm --prefix frontend run test:e2e:prod",
     "format": "prettier --write \"backend/{src,tests,prisma}/**/*.ts\" \"frontend/src/**/*.{ts,tsx,css}\""
   },
   "devDependencies": {

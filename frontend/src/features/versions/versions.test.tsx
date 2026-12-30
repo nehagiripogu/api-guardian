@@ -90,7 +90,8 @@ describe('API versions', () => {
     });
     const { router } = renderApp('/projects/p1/versions');
     await userEvent.click(await screen.findByRole('link', { name: /upload first version/i }));
-    expect(router.state.location.pathname).toBe('/projects/p1/versions/new');
+    // The upload page is lazy-loaded; the navigation completes once its module has loaded.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p1/versions/new'));
   });
 
   it('hides uploading from viewers', async () => {

@@ -287,7 +287,7 @@ const CONNECT_SCOPES = ['repo'];
 const cookieOptions = () =>
   ({
     httpOnly: true,
-    secure: config.isProd,
+    secure: config.cookieSecure,
     sameSite: 'lax',
     path: '/api/auth/github',
     maxAge: 10 * 60 * 1000,

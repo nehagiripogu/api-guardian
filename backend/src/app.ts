@@ -14,6 +14,7 @@ import { projectsRouter } from './modules/projects/routes';
 import { ciRouter } from './modules/ci/routes';
 import { dashboardRouter } from './modules/dashboard/routes';
 import { usersRouter } from './modules/users/routes';
+import { serveFrontend } from './static';
 
 export function createApp() {
   const app = express();
@@ -35,6 +36,7 @@ export function createApp() {
   app.use('/api/projects', projectsRouter);
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/ci', ciRouter);
+  if (config.FRONTEND_DIST_DIR) serveFrontend(app, config.FRONTEND_DIST_DIR);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

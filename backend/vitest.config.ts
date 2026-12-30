@@ -10,5 +10,12 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 20_000,
     hookTimeout: 60_000,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      // server.ts only calls listen(); everything it starts is tested through createApp().
+      exclude: ['src/server.ts', 'src/types/**'],
+      reporter: ['text-summary', 'html', 'json-summary'],
+    },
   },
 });

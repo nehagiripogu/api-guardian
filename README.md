@@ -8,12 +8,15 @@ Upload OpenAPI/Swagger specifications, keep every version, compare any two, and 
 
 ## Tech stack
 
-| Layer    | Technology |
-| -------- | ---------- |
-| Frontend | React 18, TypeScript, Vite 6, Tailwind CSS 3, React Router, TanStack Query |
-| Backend  | Node.js 22, Express 5, TypeScript, Zod, Pino |
-| Database | MySQL 8 with Prisma ORM |
-| Testing  | Vitest, Testing Library, Supertest, Playwright |
+| Layer | Technology |
+| ----- | ---------- |
+| Frontend | React 18, TypeScript 5, Vite 6, Tailwind CSS 3 (dark/light), React Router 7, TanStack Query 5, React Hook Form + Zod 4, Recharts, lucide-react icons |
+| Backend | Node.js 22, Express 5, TypeScript 5, Zod 4 validation, Pino logging, Helmet security headers, express-rate-limit, bcryptjs, JSON Web Tokens, pdfkit (PDF reports) |
+| Spec processing | @apidevtools/swagger-parser (validation, `$ref` resolution), swagger2openapi (Swagger 2.0 → OpenAPI 3), js-yaml |
+| Database | **MySQL 8.0** through the **Prisma 6** ORM (migrations in `backend/prisma/migrations`). The only database: users, projects, spec versions (raw text as `LONGTEXT`, normalized model as JSON), comparisons, changes, consumers, GitHub connections, webhooks, API keys and audit logs. Tests use separate `apiguardian_test` and `apiguardian_e2e` databases on the same server |
+| Integrations | GitHub REST API and OAuth App, signed outgoing webhooks (HMAC-SHA256), CLI + composite GitHub Action for CI checks |
+| Testing | Vitest 5, Testing Library, jsdom, Supertest (API integration against real MySQL), Playwright (end-to-end in Chromium), v8 coverage |
+| Delivery | Docker (one image serves website and API), Docker Compose (app + MySQL), GitHub Actions CI |
 
 ## Repository layout
 
@@ -182,7 +185,42 @@ Without a server, pass `base-spec` (for example the file checked out from the ta
 
 ## Testing
 
-Tests need MySQL running. Backend integration tests use a separate `apiguardian_test` database (created and migrated automatically), never your dev data.
+Tests need MySQL running. They never touch your development data:
+
+- **Unit and integration tests** (Vitest + Supertest, Testing Library on the frontend): `npm test`. Backend integration tests use a separate `apiguardian_test` database, created and migrated automatically.
+- **Coverage**: `npm run test:coverage` prints a summary per app and writes an HTML report to `backend/coverage/` and `frontend/coverage/`.
+- **End-to-end tests** (Playwright, Chromium): `npm run test:e2e`. They register a user, create a project, upload two versions of a real spec, compare them, check the breaking changes, download the PDF and CSV reports, check that another user cannot see the project, and check the dark-mode toggle. Playwright starts its own backend on port 4100 and frontend on port 5174 against a separate `apiguardian_e2e` database (same server and credentials as `DATABASE_URL`, or set `E2E_DATABASE_URL`). That database is migrated and emptied before each run; the reset refuses any database whose name does not end in `_e2e`. Install the browser once with `npx --prefix frontend playwright install chromium`.
+
+## Deployment
+
+The root `Dockerfile` builds one image that serves both the website and the API (the backend serves the built frontend from `FRONTEND_DIST_DIR`), so a deployment is one service plus a MySQL 8 database. On start the container runs `prisma migrate deploy` (applies new migrations, never deletes data) and listens on `PORT` (default 4000), which hosting platforms set automatically. `GET /api/health` is the health check.
+
+### Docker Compose (any machine with Docker)
+
+```bash
+cp .env.example .env    # fill in MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD, JWT_ACCESS_SECRET, ENCRYPTION_KEY
+docker compose up --build
+```
+
+Open http://localhost:8080. The first account you register becomes the admin.
+
+### A hosting platform (Railway, Render, Fly.io, a VM…)
+
+Deploy the repository's `Dockerfile` as a web service and give it a MySQL 8 database. Set these variables on the service:
+
+| Variable | Value |
+| -------- | ----- |
+| `DATABASE_URL` | `mysql://USER:PASSWORD@HOST:PORT/DATABASE` from your MySQL provider (add `?sslaccept=strict` if it requires TLS) |
+| `JWT_ACCESS_SECRET` | 32+ random characters |
+| `ENCRYPTION_KEY` | 64 hex characters |
+| `FRONTEND_URL`, `CORS_ORIGIN`, `PUBLIC_API_URL` | the public address, e.g. `https://api-guardian.example.com` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` | optional; callback is `<public address>/api/auth/github/callback` |
+
+Generate the secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. `NODE_ENV=production` is already set in the image: auth cookies are `Secure` (HTTPS) and outgoing webhooks may not target private addresses.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: typecheck, lint, unit and integration tests against a MySQL service, production build, the Playwright suite against the production server (`npm run test:e2e:prod`), and a Docker job that builds the image, starts the Compose stack and checks the website, the API and registration through the container.
 
 ## Scripts
 
@@ -192,6 +230,9 @@ Tests need MySQL running. Backend integration tests use a separate `apiguardian_
 | `npm run typecheck` | Type-check both apps |
 | `npm run lint` | Lint both apps |
 | `npm test` | Run all unit and integration tests |
+| `npm run test:coverage` | Unit and integration tests with coverage |
+| `npm run test:e2e` | Playwright end-to-end tests (dev servers) |
+| `npm run test:e2e:prod` | Build both apps, then run the E2E tests against the production server |
 | `npm run build` | Production build of both apps |
 
 ## Roadmap
@@ -208,5 +249,5 @@ Tests need MySQL running. Backend integration tests use a separate `apiguardian_
 10. ~~Dashboard and charts~~
 11. ~~GitHub integration, webhooks, CI checks~~
 12. ~~PDF / JSON / CSV reports~~
-13. Test coverage pass
-14. Docker and deployment
+13. ~~Test coverage pass~~
+14. ~~Docker and deployment~~

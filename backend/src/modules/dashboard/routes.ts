@@ -18,7 +18,7 @@ projectDashboardRouter.get('/', requireProjectRole('VIEWER'), async (req, res) =
 });
 
 /** Comma-separated list (`?severity=CRITICAL,HIGH`) or repeated parameter. */
-const list = <T extends z.ZodTypeAny>(item: T) =>
+const list = <T extends z.ZodType<string, string>>(item: T) =>
   z
     .union([z.string(), z.array(z.string())])
     .optional()

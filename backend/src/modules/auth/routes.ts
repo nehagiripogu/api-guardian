@@ -44,7 +44,7 @@ const credentialLimiter = rateLimit({
 function refreshCookieOptions(expires?: Date): CookieOptions {
   return {
     httpOnly: true,
-    secure: config.isProd,
+    secure: config.cookieSecure,
     sameSite: 'lax',
     path: '/api/auth',
     expires,
@@ -156,7 +156,7 @@ function requireGithub() {
 }
 
 function oauthStateCookieOptions(): CookieOptions {
-  return { httpOnly: true, secure: config.isProd, sameSite: 'lax', path: '/api/auth/github', maxAge: 10 * 60 * 1000 };
+  return { httpOnly: true, secure: config.cookieSecure, sameSite: 'lax', path: '/api/auth/github', maxAge: 10 * 60 * 1000 };
 }
 
 function redirectToFrontend(res: Response, params: Record<string, string>) {

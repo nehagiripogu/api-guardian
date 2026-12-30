@@ -32,6 +32,10 @@ const envSchema = z.object({
   PUBLIC_API_URL: z.string().url().default('http://localhost:4000'),
   /** Let outgoing webhooks reach private/loopback addresses. Defaults to on outside production. */
   WEBHOOK_ALLOW_PRIVATE_URLS: z.enum(['true', 'false']).optional(),
+  /** Mark auth cookies Secure. Defaults to on in production; turn off only for plain-HTTP setups other than localhost. */
+  COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  /** Built frontend (frontend/dist) to serve from this server, so one process hosts site and API. */
+  FRONTEND_DIST_DIR: optionalString,
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -53,6 +57,8 @@ export const config = {
     env.WEBHOOK_ALLOW_PRIVATE_URLS === undefined
       ? env.NODE_ENV !== 'production'
       : env.WEBHOOK_ALLOW_PRIVATE_URLS === 'true',
+  cookieSecure:
+    env.COOKIE_SECURE === undefined ? env.NODE_ENV === 'production' : env.COOKIE_SECURE === 'true',
   publicApiUrl: env.PUBLIC_API_URL.replace(/\/$/, ''),
 };
 

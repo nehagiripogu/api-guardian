@@ -168,6 +168,10 @@ describe('loadSpec: errors', () => {
       (await expectSpecError('openapi: 4.0.0\ninfo: {title: x, version: "1"}\npaths: {}')).message,
     ).toMatch(/4\.0\.0 is not supported/);
     expect((await expectSpecError('   ')).message).toBe('The document is empty');
+    // Size is checked before parsing, so a huge upload never reaches the YAML parser.
+    expect((await expectSpecError('a'.repeat(5 * 1024 * 1024 + 1))).message).toBe(
+      'The document is larger than 5 MB',
+    );
   });
 
   it('lists schema validation problems by location', async () => {
